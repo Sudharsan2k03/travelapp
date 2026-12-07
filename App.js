@@ -1,28 +1,17 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { createStackNavigator } from '@react-navigation/stack';
-import HomeScreen from './screens/HomeScreen';
-import TripDetailsScreen from './screens/TripDetailsScreen';
-import PackingListScreen from './screens/PackingListScreen';
-import WeatherScreen from './screens/WeatherScreen';
-import SettingsScreen from './screens/SettingsScreen';
-import BudgetScreen from './screens/BudgetScreen';
-import MultiDestinationScreen from './screens/MultiDestinationScreen';
-
-const Stack = createStackNavigator();
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { TripsProvider } from './src/context/TripsContext';
+import { ThemeProvider } from './src/context/ThemeContext';
+import { RootNavigator } from './src/navigation/RootNavigator';
 
 export default function App() {
   return (
-    <NavigationContainer>
-      <Stack.Navigator initialRouteName="Home">
-        <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="TripDetails" component={TripDetailsScreen} />
-        <Stack.Screen name="PackingList" component={PackingListScreen} />
-        <Stack.Screen name="Weather" component={WeatherScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="Budget" component={BudgetScreen} />
-        <Stack.Screen name="MultiDestination" component={MultiDestinationScreen} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <SafeAreaProvider>
+      <TripsProvider>
+        <ThemeProvider>
+          <RootNavigator />
+        </ThemeProvider>
+      </TripsProvider>
+    </SafeAreaProvider>
   );
 }

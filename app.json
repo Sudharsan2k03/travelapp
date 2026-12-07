@@ -1,12 +1,11 @@
 {
   "expo": {
-    "name": "TravelApp",
+    "name": "Travel Packing Assistant",
     "slug": "travelapp",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -17,7 +16,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
       "package": "com.sudharsanr.travelapp"
@@ -25,6 +24,11 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      "expo-sharing",
+      "@react-native-community/datetimepicker",
+      "expo-font"
+    ],
     "extra": {
       "eas": {
         "projectId": "8c8390a2-58da-448f-8b7e-1230ac088e37"
