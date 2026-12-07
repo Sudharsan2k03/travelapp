@@ -1,62 +1,52 @@
 import React from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 
 export function Input({
   label,
   error,
-  value,
-  onChangeText,
-  placeholder,
-  keyboardType = 'default',
-  multiline = false,
   style,
-  ...rest
+  containerStyle,
+  ...props
 }) {
-  const { colors, radius, typography, spacing } = useTheme();
+  const { colors, typography, spacing, radius } = useTheme();
 
   return (
-    <View style={[styles.container, { marginBottom: spacing.md }, style]}>
+    <View style={[{ marginBottom: spacing.md }, containerStyle]}>
       {label ? (
-        <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 6 }]}>
+        <Text style={[typography.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
           {label}
         </Text>
       ) : null}
       <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
-        keyboardType={keyboardType}
-        multiline={multiline}
         style={[
           styles.input,
           typography.body,
           {
-            backgroundColor: colors.surfaceSecondary,
-            color: colors.text,
+            backgroundColor: colors.surfaceAlt,
             borderColor: error ? colors.danger : colors.border,
-            borderRadius: radius.md,
-            minHeight: multiline ? 84 : 48,
-            textAlignVertical: multiline ? 'top' : 'center',
+            borderRadius: radius.input,
+            color: colors.text,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.md,
           },
+          style,
         ]}
-        {...rest}
+        {...props}
       />
       {error ? (
-        <Text style={[typography.caption, { color: colors.danger, marginTop: 4 }]}>{error}</Text>
+        <Text style={[typography.caption, { color: colors.danger, marginTop: spacing.xs }]}>
+          {error}
+        </Text>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-  },
   input: {
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    minHeight: 48,
   },
 });

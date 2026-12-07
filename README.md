@@ -1,20 +1,15 @@
-# Travel Packing Assistant (v2.0.0)
+# Travel Packing Assistant (v3.0.0)
 
-A local-only, multi-trip travel planner, smart packing assistant, weather forecaster, and INR budget tracker built with Expo and React Native.
+A personal, local-only Android travel planner built with React Native and Expo. Plan trips, check live weather and 5-day forecasts, generate rule-based packing lists, and track expenses in INR — all stored on your device with no login, no backend, and no cloud sync.
 
 ## Features
 
-- **Multi-Trip Dashboard**: Manage upcoming, ongoing, and completed trips with quick progress bars, duplicate, and delete actions.
-- **Smart Packing List**: Automatically generates packing suggestions based on trip type, duration, and 5-day weather forecast. Supports manual items, editing, categories, and non-destructive regeneration.
-- **5-Day Weather Forecast**: Uses OpenWeatherMap Geocoding + 5-day/3-hour forecast with 30-minute in-memory and AsyncStorage caching, offline fallback, and °C/°F unit switching.
-- **INR Budget Tracker**: Per-trip budget in INR (`₹`) with 80% warning, 100% over-budget alert, category breakdown bars, and sorting.
-- **Destinations & Interactive Map**: Ordered destination list with OpenWeatherMap geocoding and an embedded Leaflet + OpenStreetMap route map.
-- **Backup & Restore**: Export all trips and settings to a JSON file and import with schema validation.
-- **Themes**: System, Light, and Dark modes.
-
-## Data Storage & Privacy
-
-All data (trips, packing lists, expenses, destinations, and settings) is stored **locally on your device** using `AsyncStorage`. There are no user accounts, no cloud sync, and no backend servers.
+- **Dark-only UI**: Clean navy/slate dark theme (`#0F172A` / `#1E293B`) with `#38BDF8` accents.
+- **Weather Tab**: Search any city via OpenWeatherMap Geocoding (400 ms debounce), view current conditions and 5-day forecasts, pull to refresh, and start a trip directly from a city.
+- **Trips & Destinations**: Upcoming, ongoing, and completed trips sorted automatically; reorder destinations, add notes and visit dates, view inline forecasts, and see your route on an OpenStreetMap Leaflet map.
+- **Rule-Based Smart Packing**: Generates base items, trip-type items (built-in or custom templates), trip-length items, Indian hill station items, foreign destination items, and OpenWeatherMap forecast items without AI. Manual items and checked states are preserved on regenerate.
+- **Budget & Expenses (INR)**: Track trip budgets with 80% warning and 100% over-budget indicators, category breakdown bars, and combined search/category/date/amount/sort filters.
+- **Customizable Settings**: Manage trip types and packing rules, manage expense categories, switch weather units (`°C` / `°F`), and clear all data.
 
 ## Setup
 
@@ -22,42 +17,46 @@ All data (trips, packing lists, expenses, destinations, and settings) is stored 
    ```bash
    npm install
    ```
-2. Create a `.env` file from `.env.example`:
+2. Create your `.env` file from the example:
    ```bash
    cp .env.example .env
    ```
-3. Add your OpenWeatherMap API key to `.env`:
+3. Add your OpenWeatherMap API key in `.env`:
    ```env
-   EXPO_PUBLIC_OPENWEATHER_API_KEY=your_actual_api_key_here
+   EXPO_PUBLIC_OPENWEATHER_API_KEY=your_new_openweathermap_key
    ```
 
-> **Security Note:** `EXPO_PUBLIC_` environment variables are bundled into the client APK at build time. If you forked or cloned the original repository, **rotate the old exposed OpenWeatherMap API key** from the previous version and use a fresh key in your `.env`.
+> **Security Note**: `EXPO_PUBLIC_*` environment variables are bundled into the compiled APK by Expo so the app can call OpenWeatherMap directly from the device. Never commit `.env` to Git. If an OpenWeatherMap API key was previously committed or shared in the repository, revoke it in your OpenWeatherMap dashboard and generate a fresh key before building.
 
-## Running the App
+## Run
 
+Start the development server (Expo Go):
 ```bash
 npx expo start
 ```
 
-Run unit tests:
+Run tests:
 ```bash
 npm test
 ```
 
-## Building the Android APK (EAS)
+## Build Android APK
 
+Build an installable preview APK with EAS:
 ```bash
 eas build -p android --profile preview
 ```
 
-## Backup & Restore
+## How Packing Suggestions Work
 
-- Go to **Settings -> Backup & Restore -> Export Trips to JSON** to save a `.json` backup file via the native share sheet.
-- Use **Import Trips from JSON** to restore from a previously exported `.json` file (validates schema v2 before replacing data).
+Packing suggestions are generated locally by `src/services/packingGenerator.js` using deterministic rules:
+- **Base items**: Passport/ID, phone charger, toothbrush, toothpaste, medicines, underwear (`days + 1`), socks (`days + 1`), change of clothes (`ceil(days / 2)`), sleepwear.
+- **Trip type**: Built-in templates (Beach, Hiking, Business, Winter, City, Family, Other) or custom templates defined in Settings.
+- **Trip length**: `> 7` days adds laundry bag and detergent; `> 14` days adds a second pair of shoes.
+- **Hill stations (India)**: Matching destinations in `IN` add jacket, warm layers, and closed shoes note.
+- **Foreign destinations**: Countries other than `IN` add passport validity check, visa/eVisa check, travel insurance, and power adapter.
+- **Weather forecast**: `maxTemp > 30°C` adds sun/heat items; `minTemp < 15°C` adds cold-weather layers; `rainProb > 40%` adds umbrella or raincoat.
 
-## How Smart Packing Suggestions Work
+## Data & Privacy
 
-1. **Base items** are added for every trip (ID/passport, charger, toiletries, medicines, underwear/socks scaled by days).
-2. **Trip type rules** add gear for Beach, Hiking, Business, Winter, City, or Family trips.
-3. **Duration rules** add laundry items for trips over 7 days and a second pair of shoes for trips over 14 days.
-4. **Weather rules** (when forecast is available) add sun protection above 30°C, warm layers below 15°C, and rain gear if rain probability exceeds 40%.
+All trips, destinations, packing lists, expenses, and settings are stored **only on your device** using `AsyncStorage`. Uninstalling the app or clearing app data in Android settings permanently deletes all stored trips.

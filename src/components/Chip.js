@@ -1,10 +1,10 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 
 export function Chip({ label, selected = false, onPress, icon, style }) {
-  const { colors, radius, typography } = useTheme();
+  const { colors, typography, radius, spacing } = useTheme();
 
   return (
     <Pressable
@@ -14,10 +14,12 @@ export function Chip({ label, selected = false, onPress, icon, style }) {
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? colors.primary : colors.surfaceSecondary,
+          backgroundColor: selected ? colors.primary : colors.surfaceAlt,
           borderColor: selected ? colors.primary : colors.border,
-          borderRadius: radius.full,
-          opacity: pressed ? 0.85 : 1,
+          borderRadius: radius.chip,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          opacity: pressed ? 0.82 : 1,
         },
         style,
       ]}
@@ -26,14 +28,14 @@ export function Chip({ label, selected = false, onPress, icon, style }) {
         <Ionicons
           name={icon}
           size={15}
-          color={selected ? colors.white : colors.textSecondary}
-          style={styles.icon}
+          color={selected ? colors.primaryText : colors.textMuted}
+          style={{ marginRight: spacing.xs }}
         />
       ) : null}
       <Text
         style={[
           typography.captionBold,
-          { color: selected ? colors.white : colors.textSecondary },
+          { color: selected ? colors.primaryText : colors.text },
         ]}
         numberOfLines={1}
       >
@@ -45,15 +47,8 @@ export function Chip({ label, selected = false, onPress, icon, style }) {
 
 const styles = StyleSheet.create({
   chip: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  icon: {
-    marginRight: 6,
+    borderWidth: 1,
   },
 });

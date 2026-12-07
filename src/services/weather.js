@@ -7,17 +7,17 @@ const REQUEST_TIMEOUT_MS = 10000; // 10 seconds
 const memoryCache = new Map();
 
 /**
- * Returns the OpenWeatherMap API key from environment variables.
+ * Returns the OpenWeatherMap API key from EXPO_PUBLIC_OPENWEATHER_API_KEY.
  * @returns {string}
  */
 export function getOpenWeatherApiKey() {
   const key = process.env.EXPO_PUBLIC_OPENWEATHER_API_KEY;
-  if (!key || key === 'your_key_here') return '';
+  if (!key || key === 'your_key' || key === 'your_key_here') return '';
   return key.trim();
 }
 
 /**
- * Fetch helper with AbortController 10s timeout.
+ * Fetch helper with AbortController 10-second timeout.
  * @param {string} url
  * @returns {Promise<Response>}
  */
@@ -25,15 +25,14 @@ export async function fetchWithTimeout(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal });
-    return res;
+    return await fetch(url, { signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
 }
 
 /**
- * Aggregates OpenWeatherMap 3-hour forecast list into daily summaries.
+ * Aggregates OpenWeatherMap 3-hour forecast entries into daily summaries.
  * @param {Array} list
  * @returns {Array<{
  *   date: string,
@@ -42,6 +41,7 @@ export async function fetchWithTimeout(url) {
  *   avgTemp: number,
  *   rainProb: number,
  *   condition: string,
+ *   description: string,
  *   icon: string
  * }>}
  */
@@ -51,7 +51,9 @@ export function aggregateDailyForecast(list = []) {
   const byDate = new Map();
   for (const entry of list) {
     const dtTxt = entry?.dt_txt;
-    const dateKey = dtTxt ? dtTxt.split(' ')[0] : new Date(entry.dt * 1000).toISOString().split('T')[0];
+    const dateKey = dtTxt
+      ? dtTxt.split(' ')[0]
+      : new Date(entry.dt * 1000).toISOString().split('T')[0];
     if (!byDate.has(dateKey)) {
       byDate.set(dateKey, []);
     }
@@ -61,8 +63,12 @@ export function aggregateDailyForecast(list = []) {
   const daily = [];
   for (const [date, entries] of byDate.entries()) {
     const temps = entries.map((e) => e.main?.temp).filter((t) => typeof t === 'number');
-    const mins = entries.map((e) => e.main?.temp_min ?? e.main?.temp).filter((t) => typeof t === 'number');
-    const maxs = entries.map((e) => e.main?.temp_max ?? e.main?.temp).filter((t) => typeof t === 'number');
+    const mins = entries
+      .map((e) => e.main?.temp_min ?? e.main?.temp)
+      .filter((t) => typeof t === 'number');
+    const maxs = entries
+      .map((e) => e.main?.temp_max ?? e.main?.temp)
+      .filter((t) => typeof t === 'number');
     const pops = entries.map((e) => (typeof e.pop === 'number' ? e.pop * 100 : 0));
 
     const minTemp = mins.length ? Math.min(...mins) : 0;
@@ -70,7 +76,6 @@ export function aggregateDailyForecast(list = []) {
     const avgTemp = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : 0;
     const rainProb = pops.length ? Math.round(Math.max(...pops)) : 0;
 
-    // Pick midday entry for representative condition/icon
     const midEntry = entries[Math.floor(entries.length / 2)] || entries[0];
     const weatherObj = midEntry?.weather?.[0] || {};
 
@@ -90,13 +95,14 @@ export function aggregateDailyForecast(list = []) {
 }
 
 /**
- * Fetches current weather and 5-day forecast for coordinates (metric).
- * Uses 30-min in-memory + AsyncStorage cache. Falls back to stale cache when offline.
+ * Fetches current weather and 5-day forecast for coordinates in metric units.
+ * Caches for 30 minutes in memory and AsyncStorage keyed by lat and lon.
  * @param {{ lat: number, lon: number, name?: string, forceRefresh?: boolean }} params
  * @returns {Promise<{
+ *   locationName?: string,
  *   current: any,
  *   daily: Array,
- *   fetchedAt: number,
+ *   fetchedAt: number | null,
  *   isCached: boolean,
  *   error?: string
  * }>}
@@ -109,7 +115,7 @@ export async function fetchWeatherForLocation({ lat, lon, name = '', forceRefres
       daily: [],
       fetchedAt: null,
       isCached: false,
-      error: 'MISSING_API_KEY',
+      error: 'Weather key is not active yet. Check your .env file.',
     };
   }
 
@@ -119,7 +125,7 @@ export async function fetchWeatherForLocation({ lat, lon, name = '', forceRefres
       daily: [],
       fetchedAt: null,
       isCached: false,
-      error: 'City not found, try "City, Country"',
+      error: "City not found. Try 'City, Country'.",
     };
   }
 
@@ -148,10 +154,10 @@ export async function fetchWeatherForLocation({ lat, lon, name = '', forceRefres
     ]);
 
     if (currentRes.status === 401 || forecastRes.status === 401) {
-      throw new Error('Invalid OpenWeatherMap API key. Please check your .env configuration.');
+      throw new Error('Weather key is not active yet. Check your .env file.');
     }
     if (currentRes.status === 429 || forecastRes.status === 429) {
-      throw new Error('Weather API rate limit reached. Please try again later.');
+      throw new Error('Too many requests. Try again in a few minutes.');
     }
     if (!currentRes.ok || !forecastRes.ok) {
       throw new Error(`Weather service error (${currentRes.status}/${forecastRes.status}).`);
@@ -180,19 +186,18 @@ export async function fetchWeatherForLocation({ lat, lon, name = '', forceRefres
 
     return { ...payload, isCached: false };
   } catch (err) {
-    // Fallback to stale cache if available
     const stale = memoryCache.get(cacheKey) || (await getWeatherCache(cacheKey));
     if (stale) {
       return {
         ...stale,
         isCached: true,
-        error: err?.name === 'AbortError' ? 'Request timed out. Showing cached weather.' : 'Offline or network error. Showing cached weather.',
+        error: 'Offline or network error.',
       };
     }
 
     const message =
       err?.name === 'AbortError'
-        ? 'Weather request timed out after 10 seconds.'
+        ? 'Request timed out. Please try again.'
         : err?.message || 'Unable to fetch weather.';
 
     return {

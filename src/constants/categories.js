@@ -7,7 +7,7 @@ export const PACKING_CATEGORIES = [
   'Misc',
 ];
 
-export const EXPENSE_CATEGORIES = [
+export const DEFAULT_EXPENSE_CATEGORIES = [
   'Food',
   'Transport',
   'Stay',
@@ -16,7 +16,7 @@ export const EXPENSE_CATEGORIES = [
   'Other',
 ];
 
-export const EXPENSE_CATEGORY_ICONS = {
+export const BUILTIN_EXPENSE_CATEGORY_ICONS = {
   Food: 'restaurant-outline',
   Transport: 'car-outline',
   Stay: 'bed-outline',
@@ -24,3 +24,12 @@ export const EXPENSE_CATEGORY_ICONS = {
   Activities: 'ticket-outline',
   Other: 'ellipsis-horizontal-circle-outline',
 };
+
+/**
+ * Returns icon name for built-in expense categories, or null for custom ones.
+ * @param {string} categoryName
+ * @returns {string | null}
+ */
+export function getExpenseCategoryIcon(categoryName) {
+  return BUILTIN_EXPENSE_CATEGORY_ICONS[categoryName] || null;
+}

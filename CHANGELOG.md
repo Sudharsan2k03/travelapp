@@ -1,19 +1,10 @@
 # Changelog
 
-## [2.0.0] - 2026-12-02
+## v3.0.0
 
-### Added
-- Multi-trip architecture with `TripsContext` and `ThemeContext` (System, Light, Dark).
-- Automatic schema v2 migration from legacy global `AsyncStorage` keys into `"My First Trip"`.
-- Smart packing list generator (`src/services/packingGenerator.js`) with trip-type, duration, and weather rules.
-- OpenWeatherMap Geocoding + 5-day/3-hour forecast (`src/services/weather.js`) with 30-min caching and offline fallback.
-- Per-trip INR budget tracker with category breakdown and 80%/100% alerts.
-- Ordered destinations list with Leaflet + OpenStreetMap route map (`react-native-webview`).
-- JSON backup export and schema-validated import (`expo-file-system`, `expo-sharing`, `expo-document-picker`).
-- Jest unit tests (`src/__tests__/app.test.js`).
-
-### Changed
-- Upgraded to Expo SDK 58 and React Native 0.88.
-- Replaced hardcoded OpenWeatherMap API key with `EXPO_PUBLIC_OPENWEATHER_API_KEY`.
-- Replaced `react-native-vector-icons` and `react-native-linear-gradient` with `@expo/vector-icons` and theme-based design tokens.
-- Removed unused dependencies (`@react-navigation/drawer`, `@react-navigation/stack`).
+- **Dark-Only Theme & UI Refresh**: Standardized on the dark navy/slate palette (`#0F172A`, `#1E293B`, `#38BDF8`) and shared UI components (`Screen`, `Stepper`, `DateField`, `SectionHeader`, `ListItem`, etc.). Removed light/system theme options.
+- **App Icon & Splash**: Updated `icon.png`, generated centered `adaptive-icon.png`, `splash-icon.png`, and `favicon.png`, and added `expo-splash-screen` + 2-second `AppSplash` fade-out transition.
+- **Navigation & Flow**: Reordered bottom tabs to `Weather`, `Trips`, `Budget`, `Settings` (opening on `Weather`). Added standalone city search on Weather, `Create trip here` flow, `DestinationWeather` screen, and `ManageTripTypesModal`.
+- **Smart Packing v3**: Pure rule-based `generatePackingList` with Indian hill station rules, foreign destination rules, custom trip type templates, multi-destination deduplication with `Auto · <City>` labels, and silent weather-pending updates.
+- **Budget & Filters**: Added INR-only `Intl.NumberFormat("en-IN")` formatting, 80%/100% budget alerts, and combined search, multi-category, date range, amount range, and sort filters.
+- **Storage v3 & Cleanup**: Migrated schema v2 to v3 idempotently, added editable trip types and expense categories, removed haptics and backup/restore packages, and expanded Jest test coverage.

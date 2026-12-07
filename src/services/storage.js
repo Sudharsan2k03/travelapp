@@ -1,29 +1,43 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BUILTIN_TRIP_TYPES } from '../constants/tripTypes';
+import { DEFAULT_EXPENSE_CATEGORIES } from '../constants/categories';
 import { generateId } from '../utils/ids';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const STORAGE_KEYS = {
   SCHEMA_VERSION: 'app_schema_version',
   TRIPS: 'trips',
+  TRIP_TYPES: 'tripTypes',
+  EXPENSE_CATEGORIES: 'expenseCategories',
   SETTINGS: 'settings',
   WEATHER_CACHE_PREFIX: 'weather_cache_',
 };
 
-export const LEGACY_KEYS = [
-  'packingList',
-  'expenses',
-  'budget',
-  'total',
-  'destinations',
-];
-
 export const DEFAULT_SETTINGS = {
-  theme: 'system',
-  defaultTripType: 'city',
-  currency: 'INR',
+  defaultTripTypeId: 'type_city',
   weatherUnits: 'metric',
-  hapticsEnabled: false,
+  currency: 'INR',
+};
+
+const OLD_TYPE_NAME_MAP = {
+  beach: 'Beach',
+  hiking: 'Hiking',
+  business: 'Business',
+  city: 'City',
+  winter: 'Winter',
+  family: 'Family',
+  other: 'Other',
+};
+
+const OLD_TYPE_ID_MAP = {
+  beach: 'type_beach',
+  hiking: 'type_hiking',
+  business: 'type_business',
+  city: 'type_city',
+  winter: 'type_winter',
+  family: 'type_family',
+  other: 'type_other',
 };
 
 /**
@@ -46,108 +60,213 @@ export function safeJsonParse(raw, fallback) {
 }
 
 /**
- * Migrates legacy global AsyncStorage keys into a v2 Trip named "My First Trip".
- * Idempotent: if already at schema v2 or no legacy keys exist, does nothing.
- * @returns {Promise<{ migrated: boolean, error?: string }>}
+ * Normalizes a v2 trip object into the v3 Trip shape.
+ * @param {any} trip
+ * @returns {any}
  */
-export async function migrateLegacyDataIfNeeded() {
+function convertV2TripToV3(trip) {
+  const oldTypeKey = (trip?.tripType || 'other').toLowerCase();
+  const tripTypeName = trip?.tripTypeName || OLD_TYPE_NAME_MAP[oldTypeKey] || 'Other';
+
+  const destinations = Array.isArray(trip?.destinations)
+    ? trip.destinations.map((dest, idx) => ({
+        id: dest?.id || generateId('dest'),
+        name: dest?.name || `Destination ${idx + 1}`,
+        country: dest?.country || '',
+        lat: dest?.lat ?? null,
+        lon: dest?.lon ?? null,
+        notes: dest?.notes || '',
+        visitDate: dest?.visitDate || null,
+        order: typeof dest?.order === 'number' ? dest.order : idx,
+      }))
+    : [];
+
+  const packingItems = Array.isArray(trip?.packingItems)
+    ? trip.packingItems.map((item) => ({
+        id: item?.id || generateId('pack'),
+        text: item?.text || item?.name || 'Item',
+        category: item?.category || 'Misc',
+        checked: Boolean(item?.checked),
+        source: item?.source === 'auto' ? 'auto' : 'manual',
+        ...(item?.sourceLabel ? { sourceLabel: item.sourceLabel } : {}),
+      }))
+    : [];
+
+  const expenses = Array.isArray(trip?.expenses)
+    ? trip.expenses.map((exp) => ({
+        id: exp?.id || generateId('exp'),
+        title: exp?.title || exp?.name || 'Expense',
+        amount: Number(exp?.amount) || 0,
+        category:
+          typeof exp?.category === 'string' && exp.category.trim()
+            ? exp.category.trim()
+            : 'Other',
+        date: exp?.date || new Date().toISOString(),
+        note: exp?.note || '',
+      }))
+    : [];
+
+  const rawBudget = trip?.budget;
+  const budget =
+    rawBudget === null || rawBudget === undefined || rawBudget === '' || Number(rawBudget) <= 0
+      ? null
+      : Number(rawBudget);
+
+  const now = new Date().toISOString();
+  return {
+    id: trip?.id || generateId('trip'),
+    name: trip?.name || 'Untitled Trip',
+    tripTypeName,
+    startDate: trip?.startDate || now,
+    endDate: trip?.endDate || now,
+    budget,
+    destinations,
+    packingItems,
+    expenses,
+    createdAt: trip?.createdAt || now,
+    updatedAt: trip?.updatedAt || now,
+  };
+}
+
+/**
+ * Migrates v2 AsyncStorage data to v3 idempotently without losing user data.
+ * @returns {Promise<{ migrated: boolean, corrupted: boolean, error?: string }>}
+ */
+export async function migrateToV3IfNeeded() {
   try {
     const versionRaw = await AsyncStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION);
     if (versionRaw !== null && Number(versionRaw) >= SCHEMA_VERSION) {
-      return { migrated: false };
+      return { migrated: false, corrupted: false };
     }
 
-    const legacyEntries = await AsyncStorage.multiGet(LEGACY_KEYS);
-    const legacyMap = Object.fromEntries(legacyEntries);
-    const hasLegacyData = LEGACY_KEYS.some((k) => legacyMap[k] !== null);
+    const [tripsRaw, settingsRaw, typesRaw, catsRaw] = await Promise.all([
+      AsyncStorage.getItem(STORAGE_KEYS.TRIPS),
+      AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
+      AsyncStorage.getItem(STORAGE_KEYS.TRIP_TYPES),
+      AsyncStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES),
+    ]);
 
-    if (hasLegacyData) {
-      const { data: oldPacking } = safeJsonParse(legacyMap.packingList, []);
-      const { data: oldExpenses } = safeJsonParse(legacyMap.expenses, []);
-      const { data: oldBudget } = safeJsonParse(legacyMap.budget, 0);
-      const { data: oldDestinations } = safeJsonParse(legacyMap.destinations, []);
+    const parsedTrips = safeJsonParse(tripsRaw, []);
+    const parsedSettings = safeJsonParse(settingsRaw, {});
+    const parsedTypes = safeJsonParse(typesRaw, null);
+    const parsedCats = safeJsonParse(catsRaw, null);
 
-      const now = new Date().toISOString();
-      const weekLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-      const packingItems = Array.isArray(oldPacking)
-        ? oldPacking.map((item) => ({
-            id: generateId('pack'),
-            text: typeof item === 'string' ? item : item?.text || item?.name || 'Item',
-            category: item?.category || 'Misc',
-            checked: Boolean(item?.checked),
-            source: 'manual',
-          }))
-        : [];
-
-      const expenses = Array.isArray(oldExpenses)
-        ? oldExpenses.map((exp) => ({
-            id: generateId('exp'),
-            title: exp?.title || exp?.name || 'Expense',
-            amount: Number(exp?.amount) || 0,
-            category: exp?.category || 'Other',
-            date: exp?.date || now,
-            note: exp?.note || '',
-          }))
-        : [];
-
-      const destinations = Array.isArray(oldDestinations)
-        ? oldDestinations.map((dest, idx) => ({
-            id: generateId('dest'),
-            name: typeof dest === 'string' ? dest : dest?.name || `Destination ${idx + 1}`,
-            lat: dest?.lat ?? null,
-            lon: dest?.lon ?? null,
-            country: dest?.country || '',
-            notes: dest?.notes || '',
-            order: idx,
-            visitDate: dest?.visitDate || null,
-          }))
-        : [];
-
-      const existingTripsRaw = await AsyncStorage.getItem(STORAGE_KEYS.TRIPS);
-      const { data: existingTrips } = safeJsonParse(existingTripsRaw, []);
-
-      const migratedTrip = {
-        id: generateId('trip'),
-        name: 'My First Trip',
-        tripType: 'other',
-        startDate: now,
-        endDate: weekLater,
-        destinations,
-        packingItems,
-        expenses,
-        budget: Number(oldBudget) || 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      const nextTrips = Array.isArray(existingTrips)
-        ? [migratedTrip, ...existingTrips]
-        : [migratedTrip];
-
-      await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(nextTrips));
-      await AsyncStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, String(SCHEMA_VERSION));
-      await AsyncStorage.multiRemove(LEGACY_KEYS);
-      return { migrated: true };
+    if (parsedTrips.corrupted) {
+      return { migrated: false, corrupted: true };
     }
 
+    const v3Trips = Array.isArray(parsedTrips.data)
+      ? parsedTrips.data.map(convertV2TripToV3)
+      : [];
+
+    const oldSettings =
+      parsedSettings.data && typeof parsedSettings.data === 'object' ? parsedSettings.data : {};
+    const v3Settings = {
+      defaultTripTypeId:
+        oldSettings.defaultTripTypeId ||
+        OLD_TYPE_ID_MAP[oldSettings.defaultTripType] ||
+        DEFAULT_SETTINGS.defaultTripTypeId,
+      weatherUnits: oldSettings.weatherUnits === 'imperial' ? 'imperial' : 'metric',
+      currency: 'INR',
+    };
+
+    const v3TripTypes =
+      Array.isArray(parsedTypes.data) && parsedTypes.data.length > 0
+        ? parsedTypes.data
+        : BUILTIN_TRIP_TYPES.map(({ id, name, builtinKey, packingTemplate }) => ({
+            id,
+            name,
+            builtinKey,
+            packingTemplate: [...packingTemplate],
+          }));
+
+    const v3ExpenseCategories =
+      Array.isArray(parsedCats.data) && parsedCats.data.length > 0
+        ? parsedCats.data
+        : [...DEFAULT_EXPENSE_CATEGORIES];
+
+    // Save all v3 data first before updating schema version
+    await AsyncStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(v3Trips));
+    await AsyncStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(v3Settings));
+    await AsyncStorage.setItem(STORAGE_KEYS.TRIP_TYPES, JSON.stringify(v3TripTypes));
+    await AsyncStorage.setItem(
+      STORAGE_KEYS.EXPENSE_CATEGORIES,
+      JSON.stringify(v3ExpenseCategories)
+    );
     await AsyncStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, String(SCHEMA_VERSION));
-    return { migrated: false };
+
+    return { migrated: true, corrupted: false };
   } catch (error) {
-    return { migrated: false, error: error?.message || 'Migration failed' };
+    return { migrated: false, corrupted: false, error: error?.message || 'Migration failed' };
   }
 }
 
 /**
- * Loads trips from AsyncStorage, running migration if needed.
- * @returns {Promise<{ trips: Array, corrupted: boolean }>}
+ * Loads all v3 app state from AsyncStorage, running v2->v3 migration if needed.
+ * @returns {Promise<{
+ *   trips: Array,
+ *   tripTypes: Array,
+ *   expenseCategories: Array<string>,
+ *   settings: typeof DEFAULT_SETTINGS,
+ *   corrupted: boolean
+ * }>}
  */
-export async function loadTrips() {
-  await migrateLegacyDataIfNeeded();
-  const raw = await AsyncStorage.getItem(STORAGE_KEYS.TRIPS);
-  const { data, corrupted } = safeJsonParse(raw, []);
+export async function loadAppState() {
+  const migration = await migrateToV3IfNeeded();
+  if (migration.corrupted) {
+    return {
+      trips: [],
+      tripTypes: BUILTIN_TRIP_TYPES.map(({ id, name, builtinKey, packingTemplate }) => ({
+        id,
+        name,
+        builtinKey,
+        packingTemplate: [...packingTemplate],
+      })),
+      expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+      settings: { ...DEFAULT_SETTINGS },
+      corrupted: true,
+    };
+  }
+
+  const [tripsRaw, typesRaw, catsRaw, settingsRaw] = await Promise.all([
+    AsyncStorage.getItem(STORAGE_KEYS.TRIPS),
+    AsyncStorage.getItem(STORAGE_KEYS.TRIP_TYPES),
+    AsyncStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES),
+    AsyncStorage.getItem(STORAGE_KEYS.SETTINGS),
+  ]);
+
+  const parsedTrips = safeJsonParse(tripsRaw, []);
+  const parsedTypes = safeJsonParse(typesRaw, null);
+  const parsedCats = safeJsonParse(catsRaw, null);
+  const parsedSettings = safeJsonParse(settingsRaw, {});
+
+  const corrupted =
+    parsedTrips.corrupted || parsedTypes.corrupted || parsedCats.corrupted || parsedSettings.corrupted;
+
+  const defaultTypes = BUILTIN_TRIP_TYPES.map(({ id, name, builtinKey, packingTemplate }) => ({
+    id,
+    name,
+    builtinKey,
+    packingTemplate: [...packingTemplate],
+  }));
+
   return {
-    trips: Array.isArray(data) ? data : [],
+    trips: Array.isArray(parsedTrips.data) ? parsedTrips.data : [],
+    tripTypes:
+      Array.isArray(parsedTypes.data) && parsedTypes.data.length > 0
+        ? parsedTypes.data
+        : defaultTypes,
+    expenseCategories:
+      Array.isArray(parsedCats.data) && parsedCats.data.length > 0
+        ? parsedCats.data
+        : [...DEFAULT_EXPENSE_CATEGORIES],
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...(parsedSettings.data && typeof parsedSettings.data === 'object'
+        ? parsedSettings.data
+        : {}),
+      currency: 'INR',
+    },
     corrupted,
   };
 }
@@ -162,13 +281,21 @@ export async function saveTrips(trips) {
 }
 
 /**
- * Loads user settings from AsyncStorage.
- * @returns {Promise<typeof DEFAULT_SETTINGS>}
+ * Saves trip types array to AsyncStorage.
+ * @param {Array} tripTypes
+ * @returns {Promise<void>}
  */
-export async function loadSettings() {
-  const raw = await AsyncStorage.getItem(STORAGE_KEYS.SETTINGS);
-  const { data } = safeJsonParse(raw, {});
-  return { ...DEFAULT_SETTINGS, ...(data && typeof data === 'object' ? data : {}) };
+export async function saveTripTypes(tripTypes) {
+  await AsyncStorage.setItem(STORAGE_KEYS.TRIP_TYPES, JSON.stringify(tripTypes));
+}
+
+/**
+ * Saves expense categories array to AsyncStorage.
+ * @param {Array<string>} categories
+ * @returns {Promise<void>}
+ */
+export async function saveExpenseCategories(categories) {
+  await AsyncStorage.setItem(STORAGE_KEYS.EXPENSE_CATEGORIES, JSON.stringify(categories));
 }
 
 /**
@@ -177,11 +304,14 @@ export async function loadSettings() {
  * @returns {Promise<void>}
  */
 export async function saveSettings(settings) {
-  await AsyncStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+  await AsyncStorage.setItem(
+    STORAGE_KEYS.SETTINGS,
+    JSON.stringify({ ...DEFAULT_SETTINGS, ...settings, currency: 'INR' })
+  );
 }
 
 /**
- * Clears all app data and resets schema version.
+ * Clears all app data and resets defaults at schema v3.
  * @returns {Promise<void>}
  */
 export async function clearAllData() {
@@ -189,6 +319,8 @@ export async function clearAllData() {
   const appKeys = keys.filter(
     (k) =>
       k === STORAGE_KEYS.TRIPS ||
+      k === STORAGE_KEYS.TRIP_TYPES ||
+      k === STORAGE_KEYS.EXPENSE_CATEGORIES ||
       k === STORAGE_KEYS.SETTINGS ||
       k === STORAGE_KEYS.SCHEMA_VERSION ||
       k.startsWith(STORAGE_KEYS.WEATHER_CACHE_PREFIX)

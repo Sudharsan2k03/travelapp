@@ -10,16 +10,16 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 
 export function ModalSheet({ visible, onClose, title, children }) {
-  const { colors, radius, spacing, typography } = useTheme();
+  const { colors, typography, spacing, radius } = useTheme();
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.wrapper}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} />
         <View
@@ -27,23 +27,19 @@ export function ModalSheet({ visible, onClose, title, children }) {
             styles.sheet,
             {
               backgroundColor: colors.surface,
-              borderTopLeftRadius: radius.xl,
-              borderTopRightRadius: radius.xl,
+              borderTopColor: colors.border,
+              borderTopLeftRadius: radius.card,
+              borderTopRightRadius: radius.card,
               padding: spacing.lg,
             },
           ]}
         >
           <View style={[styles.header, { marginBottom: spacing.md }]}>
-            <Text style={[typography.h3, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+            <Text style={[typography.sectionHeader, { color: colors.text, flex: 1 }]} numberOfLines={1}>
               {title}
             </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close modal"
-              style={styles.closeBtn}
-            >
-              <Ionicons name="close" size={24} color={colors.textSecondary} />
+            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close modal">
+              <Ionicons name="close" size={24} color={colors.textMuted} />
             </Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -64,16 +60,12 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
   },
   sheet: {
-    maxHeight: '85%',
+    maxHeight: '88%',
+    borderTopWidth: 1,
+    paddingBottom: 24,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  closeBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

@@ -1,15 +1,10 @@
 export const typography = {
-  h1: {
-    fontSize: 28,
+  title: {
+    fontSize: 26,
     fontWeight: '700',
-    lineHeight: 34,
+    lineHeight: 32,
   },
-  h2: {
-    fontSize: 22,
-    fontWeight: '700',
-    lineHeight: 28,
-  },
-  h3: {
+  sectionHeader: {
     fontSize: 18,
     fontWeight: '600',
     lineHeight: 24,
@@ -33,10 +28,5 @@ export const typography = {
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 18,
-  },
-  small: {
-    fontSize: 11,
-    fontWeight: '500',
-    lineHeight: 14,
   },
 };

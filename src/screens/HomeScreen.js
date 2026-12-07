@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,20 +8,23 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
+import { Screen } from '../components/Screen';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
 import { ProgressBar } from '../components/ProgressBar';
-import { PrimaryButton } from '../components/Button';
-import { getTripTypeInfo } from '../constants/tripTypes';
+import { DangerButton, PrimaryButton, SecondaryButton } from '../components/Button';
+import { ModalSheet } from '../components/ModalSheet';
+import { CitySearchBox } from '../components/CitySearchBox';
+import { getTripTypeIcon } from '../constants/tripTypes';
 import { formatCurrency, formatDateRange, getTripStatus } from '../utils/format';
 
-function TripCard({ trip, onPress, onLongPress }) {
+function TripCard({ trip, tripTypes, onPress, onLongPress }) {
   const { colors, typography, spacing, radius } = useTheme();
-  const typeInfo = getTripTypeInfo(trip.tripType);
+  const typeObj = tripTypes.find((t) => t.name === trip.tripTypeName);
+  const iconName = getTripTypeIcon(typeObj) || 'airplane-outline';
   const status = getTripStatus(trip.startDate, trip.endDate);
 
   const totalItems = trip.packingItems?.length || 0;
@@ -49,32 +52,32 @@ function TripCard({ trip, onPress, onLongPress }) {
     >
       <Card>
         <View style={styles.cardHeader}>
-          <View style={[styles.iconBox, { backgroundColor: colors.primaryLight, borderRadius: radius.md }]}>
-            <Ionicons name={typeInfo.icon} size={22} color={colors.primary} />
+          <View style={[styles.iconBox, { backgroundColor: colors.primarySoft, borderRadius: radius.input }]}>
+            <Ionicons name={iconName} size={22} color={colors.primary} />
           </View>
           <View style={styles.cardTitleWrap}>
-            <Text style={[typography.h3, { color: colors.text }]} numberOfLines={1}>
+            <Text style={[typography.sectionHeader, { color: colors.text }]} numberOfLines={1}>
               {trip.name}
             </Text>
-            <Text style={[typography.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-              {formatDateRange(trip.startDate, trip.endDate)}
+            <Text style={[typography.caption, { color: colors.textMuted }]} numberOfLines={1}>
+              {trip.tripTypeName || 'Other'} · {formatDateRange(trip.startDate, trip.endDate)}
             </Text>
           </View>
-          <View style={[styles.badge, { backgroundColor: colors.surfaceSecondary, borderRadius: radius.full }]}>
-            <Text style={[typography.small, { color: statusColor }]}>{status.label}</Text>
+          <View style={[styles.badge, { backgroundColor: colors.surfaceAlt, borderRadius: radius.pill }]}>
+            <Text style={[typography.captionBold, { color: statusColor }]}>{status.label}</Text>
           </View>
         </View>
 
         <View style={[styles.metaRow, { marginTop: spacing.md }]}>
           <View style={styles.metaItem}>
-            <Ionicons name="location-outline" size={15} color={colors.textSecondary} />
-            <Text style={[typography.caption, { color: colors.textSecondary, marginLeft: 4 }]}>
+            <Ionicons name="location-outline" size={15} color={colors.textMuted} />
+            <Text style={[typography.caption, { color: colors.textMuted, marginLeft: 4 }]}>
               {trip.destinations?.length || 0} destinations
             </Text>
           </View>
           <View style={styles.metaItem}>
-            <Ionicons name="checkbox-outline" size={15} color={colors.textSecondary} />
-            <Text style={[typography.caption, { color: colors.textSecondary, marginLeft: 4 }]}>
+            <Ionicons name="checkbox-outline" size={15} color={colors.textMuted} />
+            <Text style={[typography.caption, { color: colors.textMuted, marginLeft: 4 }]}>
               {checkedItems}/{totalItems} packed
             </Text>
           </View>
@@ -87,7 +90,7 @@ function TripCard({ trip, onPress, onLongPress }) {
         {budget > 0 ? (
           <View style={{ marginTop: spacing.md }}>
             <View style={styles.budgetRow}>
-              <Text style={[typography.caption, { color: colors.textSecondary }]}>Budget</Text>
+              <Text style={[typography.caption, { color: colors.textMuted }]}>Budget</Text>
               <Text
                 style={[
                   typography.captionBold,
@@ -117,13 +120,20 @@ function TripCard({ trip, onPress, onLongPress }) {
 }
 
 export function HomeScreen({ navigation }) {
-  const { colors, typography, spacing, radius, shadows } = useTheme();
-  const { trips, loading, corrupted, deleteTrip, duplicateTrip, resetAllData, setSelectedTripId } =
+  const { colors, typography, spacing, radius } = useTheme();
+  const { trips, tripTypes, loading, corrupted, deleteTrip, duplicateTrip, resetAllData } =
     useTrips();
 
-  const handleTripActions = useCallback(
+  const [newTripModalVisible, setNewTripModalVisible] = useState(false);
+  const [selectedCity, setSelectedCity] = useState(null);
+
+  const handleLongPress = useCallback(
     (trip) => {
       Alert.alert(trip.name, 'Choose an action', [
+        {
+          text: 'Edit',
+          onPress: () => navigation.navigate('TripForm', { tripId: trip.id }),
+        },
         {
           text: 'Duplicate',
           onPress: () => duplicateTrip(trip.id),
@@ -131,142 +141,182 @@ export function HomeScreen({ navigation }) {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => {
-            Alert.alert(
-              'Delete Trip',
-              `Are you sure you want to delete "${trip.name}"? This cannot be undone.`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Delete', style: 'destructive', onPress: () => deleteTrip(trip.id) },
-              ]
-            );
-          },
+          onPress: () =>
+            Alert.alert('Delete Trip', `Delete "${trip.name}"? This cannot be undone.`, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete', style: 'destructive', onPress: () => deleteTrip(trip.id) },
+            ]),
         },
         { text: 'Cancel', style: 'cancel' },
       ]);
     },
-    [deleteTrip, duplicateTrip]
+    [navigation, duplicateTrip, deleteTrip]
   );
 
-  const openTrip = useCallback(
-    (trip) => {
-      setSelectedTripId(trip.id);
-      navigation.navigate('TripDetail', { tripId: trip.id });
-    },
-    [navigation, setSelectedTripId]
-  );
+  const openNewTripSearch = () => {
+    setSelectedCity(null);
+    setNewTripModalVisible(true);
+  };
+
+  const handleCreateTripHere = (city = null) => {
+    setNewTripModalVisible(false);
+    navigation.navigate('TripForm', city ? { initialDestination: city } : {});
+  };
 
   if (loading) {
     return (
-      <SafeAreaView style={[styles.center, { backgroundColor: colors.background }]}>
+      <Screen style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
+    <Screen>
       <View style={[styles.header, { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }]}>
-        <Text style={[typography.h1, { color: colors.text }]}>My Trips</Text>
-        <Text style={[typography.caption, { color: colors.textSecondary }]}>
-          Local-only travel & packing planner
-        </Text>
+        <Text style={[typography.title, { color: colors.text }]}>Trips</Text>
       </View>
 
       {corrupted ? (
-        <View
-          style={[
-            styles.banner,
-            { backgroundColor: colors.dangerLight, marginHorizontal: spacing.lg, borderRadius: radius.md },
-          ]}
-        >
-          <Text style={[typography.captionBold, { color: colors.danger, flex: 1 }]}>
-            Saved data was corrupted and could not be read.
-          </Text>
-          <PrimaryButton
-            title="Reset data"
-            variant="danger"
-            onPress={resetAllData}
-            style={{ minHeight: 36, paddingHorizontal: 12 }}
-          />
+        <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.md }}>
+          <Card alt>
+            <Text style={[typography.bodyBold, { color: colors.danger }]}>
+              Saved data was corrupted
+            </Text>
+            <Text style={[typography.caption, { color: colors.textMuted, marginTop: 4, marginBottom: spacing.sm }]}>
+              A safe empty state has been loaded. You can reset stored data to clear corrupted entries.
+            </Text>
+            <DangerButton title="Reset data" onPress={resetAllData} />
+          </Card>
         </View>
       ) : null}
 
-      <FlatList
-        data={trips}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingHorizontal: spacing.lg, paddingBottom: 96 },
-          trips.length === 0 && styles.emptyList,
-        ]}
-        renderItem={({ item }) => (
-          <TripCard
-            trip={item}
-            onPress={() => openTrip(item)}
-            onLongPress={() => handleTripActions(item)}
-          />
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            icon="airplane-outline"
-            title="No trips yet"
-            subtitle="Create your first trip to get smart packing suggestions, weather forecasts, and budget tracking."
-            actionLabel="Create New Trip"
-            onAction={() => navigation.navigate('TripForm')}
-          />
-        }
-      />
+      {trips.length === 0 ? (
+        <EmptyState
+          icon="airplane-outline"
+          title="No trips yet"
+          subtitle="Search a destination to plan your next trip, packing list, and budget."
+          actionLabel="+ New Trip"
+          onAction={openNewTripSearch}
+        />
+      ) : (
+        <FlatList
+          data={trips}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 96 }}
+          renderItem={({ item }) => (
+            <TripCard
+              trip={item}
+              tripTypes={tripTypes}
+              onPress={() => navigation.navigate('TripDetail', { tripId: item.id })}
+              onLongPress={() => handleLongPress(item)}
+            />
+          )}
+        />
+      )}
 
-      <Pressable
-        onPress={() => navigation.navigate('TripForm')}
-        accessibilityRole="button"
-        accessibilityLabel="Create new trip"
-        style={({ pressed }) => [
-          styles.fab,
-          {
-            backgroundColor: colors.primary,
-            borderRadius: radius.full,
-            opacity: pressed ? 0.9 : 1,
-          },
-          shadows.md,
-        ]}
+      {trips.length > 0 ? (
+        <Pressable
+          onPress={openNewTripSearch}
+          accessibilityRole="button"
+          accessibilityLabel="Create new trip"
+          style={({ pressed }) => [
+            styles.fab,
+            {
+              backgroundColor: colors.primary,
+              borderRadius: radius.pill,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="add" size={22} color={colors.primaryText} />
+          <Text style={[typography.bodyBold, { color: colors.primaryText, marginLeft: 4 }]}>
+            New Trip
+          </Text>
+        </Pressable>
+      ) : null}
+
+      <ModalSheet
+        visible={newTripModalVisible}
+        onClose={() => setNewTripModalVisible(false)}
+        title="Where are you going?"
       >
-        <Ionicons name="add" size={24} color={colors.white} />
-        <Text style={[typography.bodyBold, { color: colors.white, marginLeft: 6 }]}>New Trip</Text>
-      </Pressable>
-    </SafeAreaView>
+        <CitySearchBox
+          onSelectCity={(city) => setSelectedCity(city)}
+          placeholder="Search city (e.g. Goa, IN)"
+        />
+        {selectedCity ? (
+          <Card alt style={{ marginBottom: spacing.md }}>
+            <Text style={[typography.bodyBold, { color: colors.text }]}>
+              {selectedCity.name}
+              {selectedCity.country ? `, ${selectedCity.country}` : ''}
+            </Text>
+            <PrimaryButton
+              title="Create trip here"
+              onPress={() => handleCreateTripHere(selectedCity)}
+              style={{ marginTop: spacing.md }}
+            />
+          </Card>
+        ) : null}
+        <SecondaryButton
+          title="Continue without destination"
+          onPress={() => handleCreateTripHere(null)}
+        />
+      </ModalSheet>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: {},
-  listContent: { paddingTop: 4 },
-  emptyList: { flexGrow: 1, justifyContent: 'center' },
-  cardHeader: { flexDirection: 'row', alignItems: 'center' },
-  iconBox: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  cardTitleWrap: { flex: 1, marginLeft: 12, marginRight: 8 },
-  badge: { paddingHorizontal: 10, paddingVertical: 4 },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  metaItem: { flexDirection: 'row', alignItems: 'center' },
-  budgetRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  banner: {
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    marginBottom: 12,
-    gap: 8,
+    justifyContent: 'space-between',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconBox: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  cardTitleWrap: {
+    flex: 1,
+    marginRight: 8,
+  },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  budgetRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 20,
-    height: 52,
-    paddingHorizontal: 20,
+    bottom: 24,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    elevation: 4,
   },
 });

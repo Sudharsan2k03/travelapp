@@ -8,9 +8,8 @@ export const spacing = {
 };
 
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
-  full: 9999,
+  input: 12,
+  chip: 12,
+  card: 16,
+  pill: 999,
 };

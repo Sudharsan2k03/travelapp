@@ -1,27 +1,34 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { useTheme } from '../context/ThemeContext';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
+import { Screen } from '../components/Screen';
 import { Input } from '../components/Input';
 import { Chip } from '../components/Chip';
+import { DateField } from '../components/DateField';
 import { PrimaryButton } from '../components/Button';
-import { TRIP_TYPES } from '../constants/tripTypes';
-import { formatDate } from '../utils/format';
+import { SectionHeader } from '../components/SectionHeader';
+import { Card } from '../components/Card';
+import { ManageTripTypesModal } from '../components/ManageTripTypesModal';
+import { getTripTypeIcon } from '../constants/tripTypes';
 import { validateTripForm } from '../utils/validation';
 
 export function TripFormScreen({ navigation, route }) {
-  const { tripId } = route.params || {};
-  const { trips, settings, addTrip, updateTrip } = useTrips();
+  const { tripId, initialDestination } = route.params || {};
+  const { trips, tripTypes, settings, addTrip, updateTrip } = useTrips();
   const existing = trips.find((t) => t.id === tripId);
 
-  const { colors, typography, spacing, radius } = useTheme();
+  const { colors, typography, spacing } = useTheme();
 
-  const [name, setName] = useState(existing?.name || '');
-  const [tripType, setTripType] = useState(
-    existing?.tripType || settings.defaultTripType || 'city'
+  const initialType =
+    tripTypes.find((t) => t.name === existing?.tripTypeName) ||
+    tripTypes.find((t) => t.id === settings.defaultTripTypeId) ||
+    tripTypes[0];
+
+  const [name, setName] = useState(
+    existing?.name || (initialDestination ? `${initialDestination.name} Trip` : '')
   );
+  const [selectedTypeId, setSelectedTypeId] = useState(initialType?.id || '');
   const [startDate, setStartDate] = useState(
     existing?.startDate ? new Date(existing.startDate) : new Date()
   );
@@ -30,9 +37,11 @@ export function TripFormScreen({ navigation, route }) {
       ? new Date(existing.endDate)
       : new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
   );
-  const [budget, setBudget] = useState(existing?.budget ? String(existing.budget) : '');
+  const [budget, setBudget] = useState(
+    existing?.budget !== null && existing?.budget !== undefined ? String(existing.budget) : ''
+  );
   const [errors, setErrors] = useState({});
-  const [pickerMode, setPickerMode] = useState(null); // 'start' | 'end' | null
+  const [manageTypesOpen, setManageTypesOpen] = useState(false);
 
   const handleSave = async () => {
     const startIso = startDate.toISOString();
@@ -43,163 +52,135 @@ export function TripFormScreen({ navigation, route }) {
       return;
     }
 
+    const chosenType = tripTypes.find((t) => t.id === selectedTypeId) || tripTypes[0];
+    const numericBudget =
+      budget.trim() !== '' && Number(budget) > 0 ? Number(budget) : null;
+
     if (existing) {
       await updateTrip(existing.id, {
         name: name.trim(),
-        tripType,
+        tripTypeName: chosenType?.name || existing.tripTypeName,
         startDate: startIso,
         endDate: endIso,
-        budget: Number(budget) || 0,
+        budget: numericBudget,
       });
       navigation.goBack();
     } else {
       const created = await addTrip({
         name,
-        tripType,
+        tripTypeId: chosenType?.id,
+        tripTypeName: chosenType?.name,
         startDate: startIso,
         endDate: endIso,
-        budget: Number(budget) || 0,
+        budget: numericBudget,
+        initialDestination: initialDestination || null,
       });
       navigation.replace('TripDetail', { tripId: created.id });
     }
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
+    <Screen safe={false}>
       <ScrollView
-        contentContainerStyle={{ padding: spacing.lg }}
+        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
       >
+        {initialDestination && !existing ? (
+          <Card alt style={{ marginBottom: spacing.md }}>
+            <Text style={[typography.captionBold, { color: colors.primary }]}>
+              Starting Destination
+            </Text>
+            <Text style={[typography.bodyBold, { color: colors.text, marginTop: 2 }]}>
+              {initialDestination.name}
+              {initialDestination.country ? `, ${initialDestination.country}` : ''}
+            </Text>
+          </Card>
+        ) : null}
+
         <Input
-          label="Trip Name *"
-          placeholder="e.g., Goa Beach Getaway"
+          label="Trip Name"
           value={name}
-          onChangeText={(val) => {
-            setName(val);
-            if (errors.name) setErrors((e) => ({ ...e, name: undefined }));
+          onChangeText={(t) => {
+            setName(t);
+            setErrors((prev) => ({ ...prev, name: undefined }));
           }}
+          placeholder="e.g. Ooty Weekend"
           error={errors.name}
         />
 
-        <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 8 }]}>
-          Trip Type
-        </Text>
-        <View style={[styles.chipsWrap, { marginBottom: spacing.lg }]}>
-          {TRIP_TYPES.map((type) => (
+        <SectionHeader
+          title="Trip Type"
+          actionLabel="Manage types"
+          onAction={() => setManageTypesOpen(true)}
+          style={{ marginTop: spacing.xs }}
+        />
+        <View style={[styles.chipWrap, { marginBottom: spacing.md }]}>
+          {tripTypes.map((type) => (
             <Chip
               key={type.id}
-              label={type.label}
-              icon={type.icon}
-              selected={tripType === type.id}
-              onPress={() => setTripType(type.id)}
+              label={type.name}
+              icon={getTripTypeIcon(type)}
+              selected={selectedTypeId === type.id}
+              onPress={() => setSelectedTypeId(type.id)}
             />
           ))}
         </View>
 
-        <View style={[styles.dateRow, { gap: spacing.md, marginBottom: spacing.md }]}>
-          <View style={styles.dateCol}>
-            <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 6 }]}>
-              Start Date
-            </Text>
-            <Pressable
-              onPress={() => setPickerMode('start')}
-              accessibilityRole="button"
-              style={[
-                styles.dateBtn,
-                {
-                  backgroundColor: colors.surfaceSecondary,
-                  borderColor: errors.startDate ? colors.danger : colors.border,
-                  borderRadius: radius.md,
-                },
-              ]}
-            >
-              <Text style={[typography.body, { color: colors.text }]}>
-                {formatDate(startDate.toISOString())}
-              </Text>
-            </Pressable>
-          </View>
+        <DateField
+          label="Start Date"
+          value={startDate}
+          error={errors.startDate}
+          onChange={(d) => {
+            setStartDate(d);
+            if (d > endDate) {
+              setEndDate(d);
+            }
+            setErrors((prev) => ({ ...prev, startDate: undefined, endDate: undefined }));
+          }}
+        />
 
-          <View style={styles.dateCol}>
-            <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 6 }]}>
-              End Date
-            </Text>
-            <Pressable
-              onPress={() => setPickerMode('end')}
-              accessibilityRole="button"
-              style={[
-                styles.dateBtn,
-                {
-                  backgroundColor: colors.surfaceSecondary,
-                  borderColor: errors.endDate ? colors.danger : colors.border,
-                  borderRadius: radius.md,
-                },
-              ]}
-            >
-              <Text style={[typography.body, { color: colors.text }]}>
-                {formatDate(endDate.toISOString())}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {errors.endDate ? (
-          <Text style={[typography.caption, { color: colors.danger, marginBottom: spacing.md }]}>
-            {errors.endDate}
-          </Text>
-        ) : null}
-
-        {pickerMode ? (
-          <DateTimePicker
-            value={pickerMode === 'start' ? startDate : endDate}
-            mode="date"
-            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-            onChange={(_, selected) => {
-              const mode = pickerMode;
-              if (Platform.OS === 'android') setPickerMode(null);
-              if (selected) {
-                if (mode === 'start') {
-                  setStartDate(selected);
-                  if (selected > endDate) setEndDate(selected);
-                } else {
-                  setEndDate(selected);
-                }
-                setErrors((e) => ({ ...e, endDate: undefined }));
-              }
-            }}
-          />
-        ) : null}
+        <DateField
+          label="End Date"
+          value={endDate}
+          minimumDate={startDate}
+          error={errors.endDate}
+          onChange={(d) => {
+            setEndDate(d);
+            setErrors((prev) => ({ ...prev, endDate: undefined }));
+          }}
+        />
 
         <Input
-          label="Budget in INR (Optional)"
-          placeholder="e.g., 25000"
-          keyboardType="numeric"
+          label="Total Budget in INR (optional)"
           value={budget}
-          onChangeText={(val) => {
-            setBudget(val);
-            if (errors.budget) setErrors((e) => ({ ...e, budget: undefined }));
+          onChangeText={(t) => {
+            setBudget(t);
+            setErrors((prev) => ({ ...prev, budget: undefined }));
           }}
+          placeholder="e.g. 25000"
+          keyboardType="numeric"
           error={errors.budget}
         />
 
         <PrimaryButton
-          title={existing ? 'Save Changes' : 'Create Trip & Generate Packing List'}
+          title={existing ? 'Save Changes' : 'Create Trip'}
           onPress={handleSave}
-          style={{ marginTop: spacing.md }}
+          style={{ marginTop: spacing.sm }}
         />
       </ScrollView>
-    </SafeAreaView>
+
+      <ManageTripTypesModal
+        visible={manageTypesOpen}
+        onClose={() => setManageTypesOpen(false)}
+      />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  dateRow: { flexDirection: 'row' },
-  dateCol: { flex: 1 },
-  dateBtn: {
-    minHeight: 48,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
 });

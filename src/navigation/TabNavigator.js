@@ -1,9 +1,9 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
-import { HomeScreen } from '../screens/HomeScreen';
+import { useTheme } from '../theme';
 import { WeatherScreen } from '../screens/WeatherScreen';
+import { HomeScreen } from '../screens/HomeScreen';
 import { BudgetScreen } from '../screens/BudgetScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 
@@ -14,6 +14,7 @@ export function TabNavigator() {
 
   return (
     <Tab.Navigator
+      initialRouteName="Weather"
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
@@ -24,8 +25,8 @@ export function TabNavigator() {
         },
         tabBarIcon: ({ focused, color, size }) => {
           const icons = {
-            Trips: focused ? 'airplane' : 'airplane-outline',
             Weather: focused ? 'partly-sunny' : 'partly-sunny-outline',
+            Trips: focused ? 'airplane' : 'airplane-outline',
             Budget: focused ? 'wallet' : 'wallet-outline',
             Settings: focused ? 'settings' : 'settings-outline',
           };
@@ -33,8 +34,8 @@ export function TabNavigator() {
         },
       })}
     >
-      <Tab.Screen name="Trips" component={HomeScreen} />
       <Tab.Screen name="Weather" component={WeatherScreen} />
+      <Tab.Screen name="Trips" component={HomeScreen} />
       <Tab.Screen name="Budget" component={BudgetScreen} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>

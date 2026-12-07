@@ -1,77 +1,120 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
+import { Screen } from '../components/Screen';
 import { Card } from '../components/Card';
 import { ProgressBar } from '../components/ProgressBar';
-import { PrimaryButton } from '../components/Button';
+import { PrimaryButton, SecondaryButton } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Input } from '../components/Input';
+import { DateField } from '../components/DateField';
 import { ModalSheet } from '../components/ModalSheet';
 import { EmptyState } from '../components/EmptyState';
 import { TripPicker } from '../components/TripPicker';
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_ICONS } from '../constants/categories';
+import { getExpenseCategoryIcon } from '../constants/categories';
+import { computeBudgetSummary, filterAndSortExpenses } from '../utils/budget';
 import { formatCurrency, formatDate } from '../utils/format';
 import { validateExpenseForm } from '../utils/validation';
 
 export function BudgetScreen({ tripId: propTripId }) {
   const isEmbedded = Boolean(propTripId);
   const { colors, typography, spacing, radius } = useTheme();
-  const { trips, selectedTripId, addExpense, updateExpense, deleteExpense } = useTrips();
+  const {
+    trips,
+    expenseCategories,
+    selectedTripId,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+  } = useTrips();
 
   const activeTripId = propTripId || selectedTripId;
   const trip = trips.find((t) => t.id === activeTripId);
 
-  const [sortBy, setSortBy] = useState('date'); // 'date' | 'amount' | 'category'
+  // Filter & sort states
+  const [search, setSearch] = useState('');
+  const [selectedCats, setSelectedCats] = useState([]);
+  const [dateFrom, setDateFrom] = useState(null);
+  const [dateTo, setDateTo] = useState(null);
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
+  const [sortBy, setSortBy] = useState('date');
+  const [showFilters, setShowFilters] = useState(false);
+
+  // Add/Edit Expense Modal state
   const [modalVisible, setModalVisible] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('Food');
+  const [category, setCategory] = useState(expenseCategories[0] || 'Food');
+  const [expenseDate, setExpenseDate] = useState(new Date());
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState({});
 
   const expenses = trip?.expenses || [];
-  const budget = Number(trip?.budget) || 0;
 
-  const totalSpent = useMemo(
-    () => expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
-    [expenses]
+  const summary = useMemo(
+    () => computeBudgetSummary(expenses, trip?.budget),
+    [expenses, trip?.budget]
   );
-
-  const remaining = budget - totalSpent;
-  const pct = budget > 0 ? totalSpent / budget : 0;
 
   const categoryTotals = useMemo(() => {
     const map = {};
-    for (const cat of EXPENSE_CATEGORIES) map[cat] = 0;
+    for (const cat of expenseCategories) map[cat] = 0;
     for (const exp of expenses) {
-      const cat = EXPENSE_CATEGORIES.includes(exp.category) ? exp.category : 'Other';
-      map[cat] += Number(exp.amount) || 0;
+      const cat = exp.category || 'Other';
+      map[cat] = (map[cat] || 0) + (Number(exp.amount) || 0);
     }
     return Object.entries(map)
       .filter(([, val]) => val > 0)
       .sort((a, b) => b[1] - a[1]);
-  }, [expenses]);
+  }, [expenses, expenseCategories]);
 
-  const sortedExpenses = useMemo(() => {
-    const list = [...expenses];
-    if (sortBy === 'amount') {
-      return list.sort((a, b) => Number(b.amount) - Number(a.amount));
-    }
-    if (sortBy === 'category') {
-      return list.sort((a, b) => (a.category || '').localeCompare(b.category || ''));
-    }
-    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [expenses, sortBy]);
+  const filteredExpenses = useMemo(
+    () =>
+      filterAndSortExpenses(expenses, {
+        search,
+        categories: selectedCats,
+        dateFrom,
+        dateTo,
+        minAmount,
+        maxAmount,
+        sortBy,
+      }),
+    [expenses, search, selectedCats, dateFrom, dateTo, minAmount, maxAmount, sortBy]
+  );
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    selectedCats.length > 0 ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo) ||
+    Boolean(minAmount) ||
+    Boolean(maxAmount);
+
+  const clearFilters = () => {
+    setSearch('');
+    setSelectedCats([]);
+    setDateFrom(null);
+    setDateTo(null);
+    setMinAmount('');
+    setMaxAmount('');
+  };
+
+  const toggleFilterCategory = (cat) => {
+    setSelectedCats((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
 
   const openAddModal = () => {
     setEditingExpense(null);
     setTitle('');
     setAmount('');
-    setCategory('Food');
+    setCategory(expenseCategories[0] || 'Food');
+    setExpenseDate(new Date());
     setNote('');
     setErrors({});
     setModalVisible(true);
@@ -82,127 +125,130 @@ export function BudgetScreen({ tripId: propTripId }) {
     setTitle(exp.title);
     setAmount(String(exp.amount));
     setCategory(exp.category || 'Other');
+    setExpenseDate(exp.date ? new Date(exp.date) : new Date());
     setNote(exp.note || '');
     setErrors({});
     setModalVisible(true);
   };
 
-  const handleSave = async () => {
+  const handleSaveExpense = async () => {
     const validation = validateExpenseForm({ title, amount });
     if (!validation.valid) {
       setErrors(validation.errors);
       return;
     }
     if (editingExpense) {
-      await updateExpense(activeTripId, editingExpense.id, {
+      await updateExpense(trip.id, editingExpense.id, {
         title: title.trim(),
         amount: Number(amount),
         category,
+        date: expenseDate.toISOString(),
         note: note.trim(),
       });
     } else {
-      await addExpense(activeTripId, {
+      await addExpense(trip.id, {
         title,
         amount: Number(amount),
         category,
-        date: new Date().toISOString(),
+        date: expenseDate.toISOString(),
         note,
       });
     }
     setModalVisible(false);
   };
 
-  const confirmDelete = (exp) => {
-    Alert.alert('Delete Expense', `Remove "${exp.title}" (${formatCurrency(exp.amount)})?`, [
+  const handleLongPress = (exp) => {
+    Alert.alert(exp.title, 'Choose an action', [
+      { text: 'Edit', onPress: () => openEditModal(exp) },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          Alert.alert('Delete Expense', `Delete "${exp.title}"?`, [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete',
+              style: 'destructive',
+              onPress: () => deleteExpense(trip.id, exp.id),
+            },
+          ]),
+      },
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deleteExpense(activeTripId, exp.id) },
     ]);
   };
 
-  const Container = isEmbedded ? View : SafeAreaView;
-  const containerProps = isEmbedded ? {} : { edges: ['top'] };
-
   if (!trip) {
     return (
-      <Container style={[styles.container, { backgroundColor: colors.background }]} {...containerProps}>
+      <Screen safe={!isEmbedded}>
         <EmptyState
           icon="wallet-outline"
           title="No trip selected"
-          subtitle="Create a trip first to track your budget and expenses."
+          subtitle="Create a trip first to track expenses and manage your budget."
         />
-      </Container>
+      </Screen>
     );
   }
 
-  const barColor =
-    pct >= 1 ? colors.danger : pct >= 0.8 ? colors.warning : colors.success;
+  const budgetColor = summary.isOverBudget
+    ? colors.danger
+    : summary.isWarning
+    ? colors.warning
+    : colors.success;
 
   return (
-    <Container style={[styles.container, { backgroundColor: colors.background }]} {...containerProps}>
+    <Screen safe={!isEmbedded}>
       {!isEmbedded ? (
         <View style={{ paddingTop: spacing.md }}>
+          <Text style={[typography.title, { color: colors.text, paddingHorizontal: spacing.lg, marginBottom: spacing.sm }]}>
+            Budget
+          </Text>
           <TripPicker />
         </View>
       ) : null}
 
       <FlatList
-        data={sortedExpenses}
+        data={filteredExpenses}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 32 }}
+        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 32, flexGrow: 1 }}
         ListHeaderComponent={
-          <>
+          <View>
             <Card style={{ marginBottom: spacing.md }}>
-              <View style={styles.summaryRow}>
+              <View style={styles.rowBetween}>
                 <View>
-                  <Text style={[typography.caption, { color: colors.textSecondary }]}>Total Spent</Text>
-                  <Text style={[typography.h2, { color: pct >= 1 ? colors.danger : colors.text }]}>
-                    {formatCurrency(totalSpent)}
+                  <Text style={[typography.caption, { color: colors.textMuted }]}>Total Spent</Text>
+                  <Text style={[typography.title, { color: colors.text }]}>
+                    {formatCurrency(summary.totalSpent)}
                   </Text>
                 </View>
-                {budget > 0 ? (
+                {summary.budget !== null ? (
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                      {remaining >= 0 ? 'Remaining' : 'Over Budget'}
+                    <Text style={[typography.caption, { color: colors.textMuted }]}>
+                      Budget ({Math.round(summary.percentUsed)}%)
                     </Text>
-                    <Text
-                      style={[
-                        typography.h3,
-                        { color: remaining >= 0 ? colors.success : colors.danger },
-                      ]}
-                    >
-                      {formatCurrency(Math.abs(remaining))}
+                    <Text style={[typography.sectionHeader, { color: budgetColor }]}>
+                      {formatCurrency(summary.budget)}
                     </Text>
                   </View>
                 ) : null}
               </View>
 
-              {budget > 0 ? (
-                <View style={{ marginTop: spacing.md }}>
-                  <View style={styles.summaryRow}>
-                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                      Budget: {formatCurrency(budget)}
-                    </Text>
-                    <Text style={[typography.captionBold, { color: barColor }]}>
-                      {Math.round(pct * 100)}%
-                    </Text>
-                  </View>
-                  <ProgressBar progress={pct} color={barColor} style={{ marginTop: 6 }} />
-                  {pct >= 0.8 && pct < 1 ? (
-                    <Text style={[typography.caption, { color: colors.warning, marginTop: 6 }]}>
-                      Warning: You have used over 80% of your budget.
-                    </Text>
-                  ) : null}
-                  {pct >= 1 ? (
-                    <Text style={[typography.captionBold, { color: colors.danger, marginTop: 6 }]}>
-                      Over budget!
-                    </Text>
-                  ) : null}
-                </View>
+              {summary.budget !== null ? (
+                <>
+                  <ProgressBar
+                    progress={summary.percentUsed / 100}
+                    color={budgetColor}
+                    style={{ marginTop: spacing.md }}
+                  />
+                  <Text style={[typography.captionBold, { color: budgetColor, marginTop: spacing.xs }]}>
+                    {summary.isOverBudget
+                      ? `Over budget by ${formatCurrency(Math.abs(summary.remaining))}`
+                      : `Remaining: ${formatCurrency(summary.remaining)}`}
+                  </Text>
+                </>
               ) : null}
 
               <PrimaryButton
-                title="Add Expense"
-                icon="add"
+                title="+ Add Expense"
                 onPress={openAddModal}
                 style={{ marginTop: spacing.md }}
               />
@@ -210,17 +256,17 @@ export function BudgetScreen({ tripId: propTripId }) {
 
             {categoryTotals.length > 0 ? (
               <Card style={{ marginBottom: spacing.md }}>
-                <Text style={[typography.bodyBold, { color: colors.text, marginBottom: spacing.sm }]}>
+                <Text style={[typography.sectionHeader, { color: colors.text, marginBottom: spacing.sm }]}>
                   By Category
                 </Text>
-                {categoryTotals.map(([cat, val]) => {
-                  const ratio = totalSpent > 0 ? val / totalSpent : 0;
+                {categoryTotals.map(([cat, total]) => {
+                  const ratio = summary.totalSpent > 0 ? total / summary.totalSpent : 0;
                   return (
                     <View key={cat} style={{ marginBottom: spacing.sm }}>
-                      <View style={styles.summaryRow}>
-                        <Text style={[typography.caption, { color: colors.textSecondary }]}>{cat}</Text>
-                        <Text style={[typography.captionBold, { color: colors.text }]}>
-                          {formatCurrency(val)}
+                      <View style={styles.rowBetween}>
+                        <Text style={[typography.captionBold, { color: colors.text }]}>{cat}</Text>
+                        <Text style={[typography.caption, { color: colors.textMuted }]}>
+                          {formatCurrency(total)}
                         </Text>
                       </View>
                       <ProgressBar progress={ratio} color={colors.primary} height={6} style={{ marginTop: 4 }} />
@@ -230,75 +276,149 @@ export function BudgetScreen({ tripId: propTripId }) {
               </Card>
             ) : null}
 
-            <View style={[styles.sortRow, { marginBottom: spacing.sm }]}>
-              <Text style={[typography.h3, { color: colors.text }]}>Expenses</Text>
-              <View style={styles.sortChips}>
+            <Input
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search expenses by title..."
+              containerStyle={{ marginBottom: spacing.sm }}
+            />
+
+            <View style={[styles.rowBetween, { marginBottom: spacing.sm }]}>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
                 {['date', 'amount', 'category'].map((key) => (
                   <Chip
                     key={key}
-                    label={key.charAt(0).toUpperCase() + key.slice(1)}
+                    label={key[0].toUpperCase() + key.slice(1)}
                     selected={sortBy === key}
                     onPress={() => setSortBy(key)}
-                    style={{ minHeight: 32, paddingHorizontal: 10 }}
                   />
                 ))}
               </View>
-            </View>
-          </>
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            onLongPress={() => openEditModal(item)}
-            style={[
-              styles.expRow,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radius.md,
-                marginBottom: spacing.xs,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.catIcon,
-                { backgroundColor: colors.primaryLight, borderRadius: radius.sm },
-              ]}
-            >
-              <Ionicons
-                name={EXPENSE_CATEGORY_ICONS[item.category] || 'ellipsis-horizontal-circle-outline'}
-                size={18}
-                color={colors.primary}
+              <Chip
+                label={showFilters ? 'Hide Filters' : 'Filters'}
+                icon="options-outline"
+                selected={showFilters || hasActiveFilters}
+                onPress={() => setShowFilters((p) => !p)}
               />
             </View>
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={[typography.bodyBold, { color: colors.text }]} numberOfLines={1}>
-                {item.title}
-              </Text>
-              <Text style={[typography.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-                {item.category} • {formatDate(item.date)}
-              </Text>
-            </View>
-            <Text style={[typography.bodyBold, { color: colors.text, marginRight: 8 }]}>
-              {formatCurrency(item.amount)}
-            </Text>
-            <Pressable
-              onPress={() => confirmDelete(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`Delete ${item.title}`}
-              style={styles.deleteBtn}
-            >
-              <Ionicons name="trash-outline" size={18} color={colors.textMuted} />
-            </Pressable>
-          </Pressable>
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            icon="receipt-outline"
-            title="No expenses yet"
-            subtitle="Tap Add Expense to start tracking your trip spending."
-          />
+
+            {showFilters ? (
+              <Card alt style={{ marginBottom: spacing.md }}>
+                <Text style={[typography.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
+                  Categories (multi-select)
+                </Text>
+                <View style={[styles.chipWrap, { marginBottom: spacing.md }]}>
+                  {expenseCategories.map((cat) => (
+                    <Chip
+                      key={cat}
+                      label={cat}
+                      icon={getExpenseCategoryIcon(cat)}
+                      selected={selectedCats.includes(cat)}
+                      onPress={() => toggleFilterCategory(cat)}
+                    />
+                  ))}
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <Input
+                    label="Min Amount (INR)"
+                    value={minAmount}
+                    onChangeText={setMinAmount}
+                    keyboardType="numeric"
+                    placeholder="0"
+                    containerStyle={{ flex: 1 }}
+                  />
+                  <Input
+                    label="Max Amount (INR)"
+                    value={maxAmount}
+                    onChangeText={setMaxAmount}
+                    keyboardType="numeric"
+                    placeholder="50000"
+                    containerStyle={{ flex: 1 }}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <View style={{ flex: 1 }}>
+                    <SecondaryButton
+                      title={dateFrom ? `From: ${formatDate(dateFrom)}` : 'From Date'}
+                      onPress={() => setDateFrom(dateFrom ? null : new Date(Date.now() - 7 * 86400000).toISOString())}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <SecondaryButton
+                      title={dateTo ? `To: ${formatDate(dateTo)}` : 'To Date'}
+                      onPress={() => setDateTo(dateTo ? null : new Date().toISOString())}
+                    />
+                  </View>
+                </View>
+                {dateFrom ? (
+                  <DateField label="From Date" value={new Date(dateFrom)} onChange={(d) => setDateFrom(d.toISOString())} style={{ marginTop: spacing.sm }} />
+                ) : null}
+                {dateTo ? (
+                  <DateField label="To Date" value={new Date(dateTo)} onChange={(d) => setDateTo(d.toISOString())} />
+                ) : null}
+
+                {hasActiveFilters ? (
+                  <SecondaryButton title="Clear filters" onPress={clearFilters} style={{ marginTop: spacing.sm }} />
+                ) : null}
+              </Card>
+            ) : null}
+          </View>
         }
+        ListEmptyComponent={
+          expenses.length > 0 && hasActiveFilters ? (
+            <EmptyState
+              icon="search-outline"
+              title="No expenses match these filters"
+              actionLabel="Clear filters"
+              onAction={clearFilters}
+            />
+          ) : (
+            <EmptyState
+              icon="receipt-outline"
+              title="No expenses yet"
+              subtitle="Tap + Add Expense to start tracking spending for this trip."
+            />
+          )
+        }
+        renderItem={({ item }) => {
+          const iconName = getExpenseCategoryIcon(item.category);
+          return (
+            <Pressable
+              onLongPress={() => handleLongPress(item)}
+              style={({ pressed }) => [
+                styles.expRow,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderRadius: radius.input,
+                  padding: spacing.md,
+                  marginBottom: spacing.xs,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              {iconName ? (
+                <View style={[styles.catIcon, { backgroundColor: colors.surfaceAlt, borderRadius: radius.input }]}>
+                  <Ionicons name={iconName} size={18} color={colors.primary} />
+                </View>
+              ) : null}
+              <View style={{ flex: 1, marginLeft: iconName ? spacing.sm : 0 }}>
+                <Text style={[typography.bodyBold, { color: colors.text }]} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text style={[typography.caption, { color: colors.textMuted }]} numberOfLines={1}>
+                  {item.category} · {formatDate(item.date)}
+                  {item.note ? ` · ${item.note}` : ''}
+                </Text>
+              </View>
+              <Text style={[typography.bodyBold, { color: colors.text, marginLeft: spacing.sm }]}>
+                {formatCurrency(item.amount)}
+              </Text>
+            </Pressable>
+          );
+        }}
       />
 
       <ModalSheet
@@ -307,63 +427,68 @@ export function BudgetScreen({ tripId: propTripId }) {
         title={editingExpense ? 'Edit Expense' : 'Add Expense'}
       >
         <Input
-          label="Title *"
-          placeholder="e.g., Airport Taxi"
+          label="Title"
           value={title}
-          onChangeText={(v) => {
-            setTitle(v);
-            if (errors.title) setErrors((e) => ({ ...e, title: undefined }));
+          onChangeText={(t) => {
+            setTitle(t);
+            setErrors((p) => ({ ...p, title: undefined }));
           }}
+          placeholder="e.g. Dinner"
           error={errors.title}
         />
         <Input
-          label="Amount (INR) *"
-          placeholder="e.g., 850"
-          keyboardType="numeric"
+          label="Amount (INR)"
           value={amount}
-          onChangeText={(v) => {
-            setAmount(v);
-            if (errors.amount) setErrors((e) => ({ ...e, amount: undefined }));
+          onChangeText={(t) => {
+            setAmount(t);
+            setErrors((p) => ({ ...p, amount: undefined }));
           }}
+          placeholder="e.g. 650"
+          keyboardType="numeric"
           error={errors.amount}
         />
-        <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 8 }]}>
+        <Text style={[typography.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
           Category
         </Text>
-        <View style={[styles.chipsWrap, { marginBottom: spacing.md }]}>
-          {EXPENSE_CATEGORIES.map((cat) => (
+        <View style={[styles.chipWrap, { marginBottom: spacing.md }]}>
+          {expenseCategories.map((cat) => (
             <Chip
               key={cat}
               label={cat}
+              icon={getExpenseCategoryIcon(cat)}
               selected={category === cat}
               onPress={() => setCategory(cat)}
             />
           ))}
         </View>
-        <Input
-          label="Note (Optional)"
-          placeholder="Any details..."
-          value={note}
-          onChangeText={setNote}
-        />
-        <PrimaryButton title={editingExpense ? 'Save' : 'Add Expense'} onPress={handleSave} />
+        <DateField label="Date" value={expenseDate} onChange={(d) => setExpenseDate(d)} />
+        <Input label="Note (optional)" value={note} onChangeText={setNote} placeholder="Optional note" />
+        <PrimaryButton title="Save Expense" onPress={handleSaveExpense} />
       </ModalSheet>
-    </Container>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sortRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sortChips: { flexDirection: 'row', gap: 6 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   expRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
     borderWidth: 1,
   },
-  catIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  deleteBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  catIcon: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

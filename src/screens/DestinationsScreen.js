@@ -1,15 +1,27 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
-import { geocodeDestination } from '../services/geocoding';
+import { useWeather } from '../hooks/useWeather';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
-import { PrimaryButton } from '../components/Button';
+import { DateField } from '../components/DateField';
+import { PrimaryButton, SecondaryButton } from '../components/Button';
 import { ModalSheet } from '../components/ModalSheet';
 import { EmptyState } from '../components/EmptyState';
+import { CitySearchBox } from '../components/CitySearchBox';
+import { mapWeatherIcon } from '../components/WeatherForecastView';
+import { formatDate, formatTemp } from '../utils/format';
 
 function buildLeafletHtml(destinations) {
   const valid = destinations.filter((d) => d.lat !== null && d.lon !== null);
@@ -18,7 +30,7 @@ function buildLeafletHtml(destinations) {
       lat: d.lat,
       lon: d.lon,
       name: d.name,
-      visitDate: d.visitDate || '',
+      visitDate: d.visitDate ? formatDate(d.visitDate) : '',
       num: idx + 1,
     }))
   );
@@ -30,10 +42,10 @@ function buildLeafletHtml(destinations) {
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { height: 100%; width: 100%; margin: 0; padding: 0; }
+    html, body, #map { height: 100%; width: 100%; margin: 0; padding: 0; background: #0F172A; }
     .num-marker {
-      background: #0EA5E9;
-      color: #fff;
+      background: #38BDF8;
+      color: #0F172A;
       border-radius: 50%;
       width: 26px;
       height: 26px;
@@ -42,8 +54,7 @@ function buildLeafletHtml(destinations) {
       justify-content: center;
       font-weight: bold;
       font-size: 13px;
-      border: 2px solid #fff;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+      border: 2px solid #F1F5F9;
     }
   </style>
 </head>
@@ -55,7 +66,7 @@ function buildLeafletHtml(destinations) {
       const map = L.map('map').setView(points.length ? [points[0].lat, points[0].lon] : [20.5937, 78.9629], 5);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18,
-        attribution: '© OpenStreetMap contributors'
+        attribution: '© OpenStreetMap'
       }).addTo(map);
       const latlngs = [];
       points.forEach(p => {
@@ -70,22 +81,158 @@ function buildLeafletHtml(destinations) {
         latlngs.push([p.lat, p.lon]);
       });
       if (latlngs.length > 1) {
-        L.polyline(latlngs, { color: '#0EA5E9', weight: 3 }).addTo(map);
+        L.polyline(latlngs, { color: '#38BDF8', weight: 3 }).addTo(map);
       }
       if (latlngs.length > 0) {
         map.fitBounds(latlngs, { padding: [30, 30], maxZoom: 12 });
       }
     } catch (e) {
-      document.body.innerHTML = '<p style="padding:16px;font-family:sans-serif;">Map unavailable offline.</p>';
+      document.body.innerHTML = '<p style="padding:16px;font-family:sans-serif;color:#94A3B8;">Map unavailable offline.</p>';
     }
   </script>
 </body>
 </html>`;
 }
 
-export function DestinationsScreen({ tripId }) {
+function DestinationCard({
+  dest,
+  index,
+  total,
+  units,
+  onOpenWeather,
+  onMoveUp,
+  onMoveDown,
+  onEdit,
+  onDelete,
+}) {
   const { colors, typography, spacing, radius } = useTheme();
-  const { trips, addDestination, updateDestination, deleteDestination, moveDestination } = useTrips();
+  const { data, loading } = useWeather(dest);
+
+  return (
+    <Card style={{ marginBottom: spacing.md }}>
+      <View style={styles.destHeader}>
+        <View style={[styles.orderBadge, { backgroundColor: colors.primarySoft, borderRadius: radius.pill }]}>
+          <Text style={[typography.captionBold, { color: colors.primary }]}>{index + 1}</Text>
+        </View>
+        <View style={{ flex: 1, marginLeft: spacing.sm }}>
+          <Text style={[typography.sectionHeader, { color: colors.text }]} numberOfLines={1}>
+            {dest.name}
+            {dest.country ? `, ${dest.country}` : ''}
+          </Text>
+          {dest.visitDate ? (
+            <Text style={[typography.caption, { color: colors.primary }]}>
+              Visit: {formatDate(dest.visitDate)}
+            </Text>
+          ) : null}
+          {dest.notes ? (
+            <Text style={[typography.caption, { color: colors.textMuted, marginTop: 2 }]} numberOfLines={2}>
+              {dest.notes}
+            </Text>
+          ) : null}
+        </View>
+        <View style={styles.actions}>
+          <Pressable
+            onPress={onMoveUp}
+            disabled={index === 0}
+            style={{ padding: 6, opacity: index === 0 ? 0.3 : 1 }}
+            accessibilityLabel="Move up"
+          >
+            <Ionicons name="chevron-up" size={18} color={colors.text} />
+          </Pressable>
+          <Pressable
+            onPress={onMoveDown}
+            disabled={index === total - 1}
+            style={{ padding: 6, opacity: index === total - 1 ? 0.3 : 1 }}
+            accessibilityLabel="Move down"
+          >
+            <Ionicons name="chevron-down" size={18} color={colors.text} />
+          </Pressable>
+          <Pressable onPress={onEdit} style={{ padding: 6 }} accessibilityLabel="Edit destination">
+            <Ionicons name="create-outline" size={18} color={colors.primary} />
+          </Pressable>
+          <Pressable onPress={onDelete} style={{ padding: 6 }} accessibilityLabel="Delete destination">
+            <Ionicons name="trash-outline" size={18} color={colors.danger} />
+          </Pressable>
+        </View>
+      </View>
+
+      <Pressable
+        onPress={onOpenWeather}
+        style={({ pressed }) => [
+          styles.forecastBox,
+          {
+            backgroundColor: colors.surfaceAlt,
+            borderColor: colors.border,
+            borderRadius: radius.input,
+            padding: spacing.md,
+            marginTop: spacing.md,
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
+        {loading && !data ? (
+          <View style={styles.rowCenter}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={[typography.caption, { color: colors.textMuted, marginLeft: spacing.sm }]}>
+              Loading forecast...
+            </Text>
+          </View>
+        ) : data?.current ? (
+          <View>
+            <View style={styles.rowBetween}>
+              <View style={styles.rowCenter}>
+                <Ionicons name={mapWeatherIcon(data.current.icon)} size={22} color={colors.primary} />
+                <Text style={[typography.bodyBold, { color: colors.text, marginLeft: 8 }]}>
+                  {formatTemp(data.current.temp, units)}
+                </Text>
+                <Text
+                  style={[typography.caption, { color: colors.textMuted, marginLeft: 8, textTransform: 'capitalize' }]}
+                  numberOfLines={1}
+                >
+                  {data.current.description || data.current.condition}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </View>
+            {data.daily?.length ? (
+              <View style={[styles.miniDays, { marginTop: spacing.sm }]}>
+                {data.daily.slice(0, 5).map((d) => (
+                  <View key={d.date} style={styles.miniDayCol}>
+                    <Text style={[typography.caption, { color: colors.textMuted }]}>
+                      {d.date.slice(5)}
+                    </Text>
+                    <Ionicons name={mapWeatherIcon(d.icon)} size={14} color={colors.primary} />
+                    <Text style={[typography.captionBold, { color: colors.text }]}>
+                      {formatTemp(d.maxTemp, units)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          <View style={styles.rowBetween}>
+            <Text style={[typography.caption, { color: colors.textMuted }]}>
+              Tap to view forecast
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </View>
+        )}
+      </Pressable>
+    </Card>
+  );
+}
+
+export function DestinationsScreen({ tripId, navigation }) {
+  const { colors, typography, spacing, radius } = useTheme();
+  const {
+    trips,
+    settings,
+    addDestination,
+    updateDestination,
+    deleteDestination,
+    reorderDestinations,
+  } = useTrips();
 
   const trip = trips.find((t) => t.id === tripId);
   const destinations = useMemo(
@@ -93,205 +240,199 @@ export function DestinationsScreen({ tripId }) {
     [trip?.destinations]
   );
 
-  const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState('');
+  const [showMap, setShowMap] = useState(false);
   const [mapError, setMapError] = useState(false);
 
+  const [editModal, setEditModal] = useState(false);
   const [editingDest, setEditingDest] = useState(null);
-  const [notesInput, setNotesInput] = useState('');
+  const [notes, setNotes] = useState('');
+  const [visitDate, setVisitDate] = useState(new Date());
+  const [hasVisitDate, setHasVisitDate] = useState(false);
 
-  const handleAdd = async () => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setError('Enter a city or destination name.');
-      return;
+  const handleSelectCity = async (city) => {
+    const res = await addDestination(tripId, city);
+    if (!res.added) {
+      Alert.alert('Duplicate Destination', res.reason || 'Already in this trip.');
     }
-    if (destinations.some((d) => d.name.toLowerCase() === trimmed.toLowerCase())) {
-      setError('This destination is already in your trip.');
-      return;
-    }
+  };
 
-    setSearching(true);
-    setError('');
-    const geo = await geocodeDestination(trimmed);
-    setSearching(false);
+  const openEdit = (dest) => {
+    setEditingDest(dest);
+    setNotes(dest.notes || '');
+    setHasVisitDate(Boolean(dest.visitDate));
+    setVisitDate(dest.visitDate ? new Date(dest.visitDate) : new Date());
+    setEditModal(true);
+  };
 
-    if (geo.found) {
-      await addDestination(tripId, {
-        name: geo.name,
-        lat: geo.lat,
-        lon: geo.lon,
-        country: geo.country,
-      });
-      setQuery('');
-    } else if (geo.error === 'MISSING_API_KEY') {
-      // Allow adding without coordinates if API key is missing
-      await addDestination(tripId, { name: trimmed, lat: null, lon: null, country: '' });
-      setQuery('');
-    } else {
-      setError(geo.error || 'City not found, try "City, Country"');
-    }
+  const saveEdit = async () => {
+    if (!editingDest) return;
+    await updateDestination(tripId, editingDest.id, {
+      notes: notes.trim(),
+      visitDate: hasVisitDate ? visitDate.toISOString() : null,
+    });
+    setEditModal(false);
   };
 
   const confirmDelete = (dest) => {
-    Alert.alert('Remove Destination', `Remove "${dest.name}" from this trip?`, [
+    Alert.alert('Delete Destination', `Remove "${dest.name}" from this trip?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => deleteDestination(tripId, dest.id) },
+      { text: 'Delete', style: 'destructive', onPress: () => deleteDestination(tripId, dest.id) },
     ]);
   };
 
-  const mapHtml = useMemo(() => buildLeafletHtml(destinations), [destinations]);
-
-  if (!trip) return null;
+  const hasCoords = destinations.some((d) => d.lat !== null && d.lon !== null);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <FlatList
         data={destinations}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 32 }}
+        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 32, flexGrow: 1 }}
         ListHeaderComponent={
-          <>
-            <Card style={{ marginBottom: spacing.md }}>
-              <Input
-                label="Add Destination"
-                placeholder="e.g., Manali, IN"
-                value={query}
-                onChangeText={(v) => {
-                  setQuery(v);
-                  if (error) setError('');
+          <View style={{ marginBottom: spacing.md }}>
+            <CitySearchBox
+              onSelectCity={handleSelectCity}
+              placeholder="Search & add destination (e.g. Munnar, IN)"
+            />
+            {hasCoords ? (
+              <SecondaryButton
+                title={showMap ? 'Hide Route Map' : 'Show Route Map'}
+                onPress={() => {
+                  setMapError(false);
+                  setShowMap((prev) => !prev);
                 }}
-                error={error}
+                style={{ marginTop: spacing.xs }}
               />
-              <PrimaryButton
-                title="Add Destination"
-                icon="location-outline"
-                loading={searching}
-                onPress={handleAdd}
-              />
-            </Card>
-
-            {destinations.some((d) => d.lat !== null && d.lon !== null) ? (
-              <Card style={{ padding: 0, overflow: 'hidden', marginBottom: spacing.md }}>
+            ) : null}
+            {showMap && hasCoords ? (
+              <View
+                style={[
+                  styles.mapBox,
+                  {
+                    borderColor: colors.border,
+                    borderRadius: radius.card,
+                    marginTop: spacing.md,
+                  },
+                ]}
+              >
                 {mapError ? (
                   <View style={styles.mapFallback}>
-                    <Ionicons name="map-outline" size={32} color={colors.textMuted} />
-                    <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 8 }]}>
-                      Map unavailable offline. Your destination list below still works.
+                    <Ionicons name="cloud-offline-outline" size={26} color={colors.textMuted} />
+                    <Text style={[typography.caption, { color: colors.textMuted, marginTop: 6, textAlign: 'center' }]}>
+                      Map requires an internet connection. Your destination list still works offline.
                     </Text>
                   </View>
                 ) : (
-                  <View style={{ height: 220 }}>
-                    <WebView
-                      source={{ html: mapHtml }}
-                      style={{ flex: 1 }}
-                      onError={() => setMapError(true)}
-                      javaScriptEnabled
-                    />
-                  </View>
+                  <WebView
+                    source={{ html: buildLeafletHtml(destinations) }}
+                    style={{ flex: 1 }}
+                    onError={() => setMapError(true)}
+                  />
                 )}
-              </Card>
+              </View>
             ) : null}
-          </>
+          </View>
         }
-        renderItem={({ item, index }) => (
-          <Card style={{ marginBottom: spacing.sm, padding: spacing.md }}>
-            <View style={styles.destRow}>
-              <View
-                style={[
-                  styles.numBadge,
-                  { backgroundColor: colors.primary, borderRadius: radius.full },
-                ]}
-              >
-                <Text style={[typography.captionBold, { color: colors.white }]}>{index + 1}</Text>
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={[typography.bodyBold, { color: colors.text }]} numberOfLines={1}>
-                  {item.name}
-                  {item.country ? `, ${item.country}` : ''}
-                </Text>
-                {item.notes ? (
-                  <Text style={[typography.caption, { color: colors.textSecondary }]} numberOfLines={2}>
-                    {item.notes}
-                  </Text>
-                ) : null}
-              </View>
-              <Pressable
-                onPress={() => moveDestination(tripId, item.id, 'up')}
-                disabled={index === 0}
-                accessibilityLabel="Move up"
-                style={[styles.iconBtn, { opacity: index === 0 ? 0.3 : 1 }]}
-              >
-                <Ionicons name="chevron-up" size={20} color={colors.textSecondary} />
-              </Pressable>
-              <Pressable
-                onPress={() => moveDestination(tripId, item.id, 'down')}
-                disabled={index === destinations.length - 1}
-                accessibilityLabel="Move down"
-                style={[styles.iconBtn, { opacity: index === destinations.length - 1 ? 0.3 : 1 }]}
-              >
-                <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setEditingDest(item);
-                  setNotesInput(item.notes || '');
-                }}
-                accessibilityLabel="Edit notes"
-                style={styles.iconBtn}
-              >
-                <Ionicons name="create-outline" size={18} color={colors.primary} />
-              </Pressable>
-              <Pressable
-                onPress={() => confirmDelete(item)}
-                accessibilityLabel="Delete destination"
-                style={styles.iconBtn}
-              >
-                <Ionicons name="trash-outline" size={18} color={colors.danger} />
-              </Pressable>
-            </View>
-          </Card>
-        )}
         ListEmptyComponent={
           <EmptyState
             icon="map-outline"
             title="No destinations yet"
-            subtitle="Add cities or stops to build your route and view them on the map."
+            subtitle="Search a city above to add it and view its live weather forecast."
           />
         }
+        renderItem={({ item, index }) => (
+          <DestinationCard
+            dest={item}
+            index={index}
+            total={destinations.length}
+            units={settings.weatherUnits}
+            onOpenWeather={() =>
+              navigation?.navigate('DestinationWeather', { destination: item, tripId })
+            }
+            onMoveUp={() => reorderDestinations(tripId, item.id, 'up')}
+            onMoveDown={() => reorderDestinations(tripId, item.id, 'down')}
+            onEdit={() => openEdit(item)}
+            onDelete={() => confirmDelete(item)}
+          />
+        )}
       />
 
       <ModalSheet
-        visible={Boolean(editingDest)}
-        onClose={() => setEditingDest(null)}
-        title={`Notes: ${editingDest?.name || ''}`}
+        visible={editModal}
+        onClose={() => setEditModal(false)}
+        title={`Edit ${editingDest?.name || 'Destination'}`}
       >
         <Input
           label="Notes"
-          placeholder="Hotel address, places to visit..."
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Hotel, train details, places to visit..."
           multiline
-          value={notesInput}
-          onChangeText={setNotesInput}
         />
-        <PrimaryButton
-          title="Save Notes"
-          onPress={async () => {
-            if (editingDest) {
-              await updateDestination(tripId, editingDest.id, { notes: notesInput.trim() });
-              setEditingDest(null);
-            }
-          }}
-        />
+        <View style={{ marginBottom: spacing.md }}>
+          <SecondaryButton
+            title={hasVisitDate ? 'Clear Visit Date' : 'Set Visit Date'}
+            onPress={() => setHasVisitDate((prev) => !prev)}
+            style={{ marginBottom: spacing.sm }}
+          />
+          {hasVisitDate ? (
+            <DateField
+              label="Visit Date"
+              value={visitDate}
+              onChange={(d) => setVisitDate(d)}
+            />
+          ) : null}
+        </View>
+        <PrimaryButton title="Save Changes" onPress={saveEdit} />
       </ModalSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  mapFallback: { height: 180, alignItems: 'center', justifyContent: 'center', padding: 16 },
-  destRow: { flexDirection: 'row', alignItems: 'center' },
-  numBadge: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
-  iconBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  destHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  orderBadge: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  forecastBox: {
+    borderWidth: 1,
+  },
+  rowCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  miniDays: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  miniDayCol: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  mapBox: {
+    height: 220,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  mapFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
 });

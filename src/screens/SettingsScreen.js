@@ -1,58 +1,76 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
-import { useTheme } from '../context/ThemeContext';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
+import { Screen } from '../components/Screen';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
-import { PrimaryButton, SecondaryButton } from '../components/Button';
-import { TRIP_TYPES } from '../constants/tripTypes';
-import { exportBackup, pickAndValidateBackup } from '../services/backup';
-
-const THEME_OPTIONS = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-];
+import { Input } from '../components/Input';
+import { ModalSheet } from '../components/ModalSheet';
+import { DangerButton, PrimaryButton, SecondaryButton } from '../components/Button';
+import { ManageTripTypesModal } from '../components/ManageTripTypesModal';
+import { getTripTypeIcon } from '../constants/tripTypes';
+import { getExpenseCategoryIcon } from '../constants/categories';
 
 export function SettingsScreen() {
-  const { colors, typography, spacing } = useTheme();
-  const { trips, settings, updateSettings, restoreBackup, resetAllData } = useTrips();
-  const [busy, setBusy] = useState(false);
+  const { colors, typography, spacing, radius } = useTheme();
+  const {
+    tripTypes,
+    expenseCategories,
+    settings,
+    updateSettings,
+    addExpenseCategory,
+    renameExpenseCategory,
+    deleteExpenseCategory,
+    resetAllData,
+  } = useTrips();
 
-  const appVersion = Constants.expoConfig?.version || '2.0.0';
+  const [tripTypesModalOpen, setTripTypesModalOpen] = useState(false);
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState(null);
+  const [catName, setCatName] = useState('');
+  const [catError, setCatError] = useState('');
 
-  const handleExport = async () => {
-    setBusy(true);
-    const res = await exportBackup({ trips, settings });
-    setBusy(false);
-    if (!res.success && res.error) {
-      Alert.alert('Export Failed', res.error);
-    }
+  const openAddCat = () => {
+    setEditingCat(null);
+    setCatName('');
+    setCatError('');
+    setCatModalOpen(true);
   };
 
-  const handleImport = async () => {
-    setBusy(true);
-    const res = await pickAndValidateBackup();
-    setBusy(false);
+  const openRenameCat = (cat) => {
+    if (cat === 'Other') return;
+    setEditingCat(cat);
+    setCatName(cat);
+    setCatError('');
+    setCatModalOpen(true);
+  };
 
-    if (res.cancelled) return;
-    if (!res.valid) {
-      Alert.alert('Invalid Backup', res.error || 'Could not import the selected file.');
+  const handleSaveCat = async () => {
+    const trimmed = catName.trim();
+    if (!trimmed) {
+      setCatError('Category name is required.');
       return;
     }
+    const ok = editingCat
+      ? await renameExpenseCategory(editingCat, trimmed)
+      : await addExpenseCategory(trimmed);
+    if (!ok) {
+      setCatError('Category already exists or cannot be saved.');
+      return;
+    }
+    setCatModalOpen(false);
+  };
 
+  const handleDeleteCat = (cat) => {
+    if (cat === 'Other') return;
     Alert.alert(
-      'Restore Backup',
-      `Import ${res.trips.length} trip(s)? This will replace your current trips and settings.`,
+      'Delete Category',
+      `Delete "${cat}"? Any existing expenses in "${cat}" will be moved to "Other".`,
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Restore',
-          style: 'destructive',
-          onPress: () => restoreBackup({ trips: res.trips, settings: res.settings }),
-        },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteExpenseCategory(cat) },
       ]
     );
   };
@@ -60,147 +78,164 @@ export function SettingsScreen() {
   const handleClearAll = () => {
     Alert.alert(
       'Clear All Data',
-      'Are you sure you want to delete all trips, packing lists, expenses, and settings?',
+      'This will delete all trips, packing lists, expenses, and custom settings from this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Continue',
           style: 'destructive',
-          onPress: () => {
+          onPress: () =>
             Alert.alert(
               'Final Confirmation',
-              'This action is permanent and cannot be undone.',
+              'Are you completely sure? This cannot be undone.',
               [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Delete Everything', style: 'destructive', onPress: resetAllData },
               ]
-            );
-          },
+            ),
         },
       ]
     );
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 32 }}>
-        <Text style={[typography.h1, { color: colors.text }]}>Settings</Text>
+    <Screen>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 40 }}>
+        <Text style={[typography.title, { color: colors.text, marginBottom: spacing.md }]}>
+          Settings
+        </Text>
 
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.text, marginBottom: spacing.sm }]}>
-            Appearance
+        <Card style={{ marginBottom: spacing.md }}>
+          <Text style={[typography.sectionHeader, { color: colors.text, marginBottom: spacing.sm }]}>
+            Default Trip Type
           </Text>
-          <View style={styles.chipsRow}>
-            {THEME_OPTIONS.map((opt) => (
+          <View style={styles.chipWrap}>
+            {tripTypes.map((type) => (
               <Chip
-                key={opt.id}
-                label={opt.label}
-                selected={settings.theme === opt.id}
-                onPress={() => updateSettings({ theme: opt.id })}
+                key={type.id}
+                label={type.name}
+                icon={getTripTypeIcon(type)}
+                selected={settings.defaultTripTypeId === type.id}
+                onPress={() => updateSettings({ defaultTripTypeId: type.id })}
               />
             ))}
           </View>
+          <SecondaryButton
+            title="Manage Trip Types"
+            onPress={() => setTripTypesModalOpen(true)}
+            style={{ marginTop: spacing.md }}
+          />
         </Card>
 
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.text, marginBottom: spacing.sm }]}>
+        <Card style={{ marginBottom: spacing.md }}>
+          <Text style={[typography.sectionHeader, { color: colors.text, marginBottom: spacing.sm }]}>
             Weather Units
           </Text>
-          <View style={styles.chipsRow}>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
             <Chip
-              label="Celsius (°C)"
+              label="Celsius (°C, km/h)"
               selected={settings.weatherUnits === 'metric'}
               onPress={() => updateSettings({ weatherUnits: 'metric' })}
             />
             <Chip
-              label="Fahrenheit (°F)"
+              label="Fahrenheit (°F, mph)"
               selected={settings.weatherUnits === 'imperial'}
               onPress={() => updateSettings({ weatherUnits: 'imperial' })}
             />
           </View>
         </Card>
 
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.text, marginBottom: spacing.sm }]}>
-            Default Trip Type
+        <Card style={{ marginBottom: spacing.md }}>
+          <Text style={[typography.sectionHeader, { color: colors.text, marginBottom: spacing.sm }]}>
+            Expense Categories
           </Text>
-          <View style={styles.chipsRow}>
-            {TRIP_TYPES.map((type) => (
-              <Chip
-                key={type.id}
-                label={type.label}
-                icon={type.icon}
-                selected={settings.defaultTripType === type.id}
-                onPress={() => updateSettings({ defaultTripType: type.id })}
-              />
-            ))}
-          </View>
+          {expenseCategories.map((cat) => {
+            const iconName = getExpenseCategoryIcon(cat);
+            const isOther = cat === 'Other';
+            return (
+              <View
+                key={cat}
+                style={[
+                  styles.catRow,
+                  {
+                    backgroundColor: colors.surfaceAlt,
+                    borderColor: colors.border,
+                    borderRadius: radius.input,
+                    padding: spacing.md,
+                    marginBottom: spacing.xs,
+                  },
+                ]}
+              >
+                {iconName ? (
+                  <Ionicons name={iconName} size={18} color={colors.primary} style={{ marginRight: 8 }} />
+                ) : null}
+                <Text style={[typography.body, { color: colors.text, flex: 1 }]}>{cat}</Text>
+                {!isOther ? (
+                  <>
+                    <Pressable onPress={() => openRenameCat(cat)} hitSlop={8} style={{ padding: 4 }}>
+                      <Ionicons name="create-outline" size={18} color={colors.primary} />
+                    </Pressable>
+                    <Pressable onPress={() => handleDeleteCat(cat)} hitSlop={8} style={{ padding: 4 }}>
+                      <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                    </Pressable>
+                  </>
+                ) : null}
+              </View>
+            );
+          })}
+          <PrimaryButton title="+ Add Category" onPress={openAddCat} style={{ marginTop: spacing.sm }} />
         </Card>
 
-        <Card>
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text style={[typography.bodyBold, { color: colors.text }]}>Haptic Feedback</Text>
-              <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                Subtle vibration on key actions
-              </Text>
-            </View>
-            <Switch
-              value={Boolean(settings.hapticsEnabled)}
-              onValueChange={(val) => updateSettings({ hapticsEnabled: val })}
-              trackColor={{ false: colors.border, true: colors.primary }}
-            />
-          </View>
+        <Card style={{ marginBottom: spacing.md }}>
+          <Text style={[typography.sectionHeader, { color: colors.text, marginBottom: spacing.xs }]}>
+            About
+          </Text>
+          <Text style={[typography.body, { color: colors.text }]}>
+            Travel Packing Assistant · Version 3.0.0
+          </Text>
+          <Text style={[typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+            All trips, packing lists, and expenses are stored only on this device.
+          </Text>
         </Card>
 
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.text, marginBottom: spacing.sm }]}>
-            Backup & Restore
-          </Text>
-          <View style={{ gap: spacing.sm }}>
-            <SecondaryButton
-              title="Export Trips to JSON"
-              icon="download-outline"
-              disabled={busy}
-              onPress={handleExport}
-            />
-            <SecondaryButton
-              title="Import Trips from JSON"
-              icon="push-outline"
-              disabled={busy}
-              onPress={handleImport}
-            />
-          </View>
-        </Card>
-
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.danger, marginBottom: spacing.sm }]}>
-            Danger Zone
-          </Text>
-          <PrimaryButton
-            title="Clear All Data"
-            variant="danger"
-            icon="trash-outline"
-            onPress={handleClearAll}
-          />
-        </Card>
-
-        <Card>
-          <Text style={[typography.bodyBold, { color: colors.text }]}>About</Text>
-          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
-            Travel Packing Assistant v{appVersion}
-          </Text>
-          <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 4 }]}>
-            All your trips, packing lists, and expenses are stored locally on this device only.
-          </Text>
-        </Card>
+        <DangerButton title="Clear All Data" onPress={handleClearAll} />
       </ScrollView>
-    </SafeAreaView>
+
+      <ManageTripTypesModal
+        visible={tripTypesModalOpen}
+        onClose={() => setTripTypesModalOpen(false)}
+      />
+
+      <ModalSheet
+        visible={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title={editingCat ? 'Rename Category' : 'Add Expense Category'}
+      >
+        <Input
+          label="Category Name"
+          value={catName}
+          onChangeText={(t) => {
+            setCatName(t);
+            setCatError('');
+          }}
+          placeholder="e.g. Souvenirs"
+          error={catError}
+        />
+        <PrimaryButton title="Save Category" onPress={handleSaveCat} />
+      </ModalSheet>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  catRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+  },
 });

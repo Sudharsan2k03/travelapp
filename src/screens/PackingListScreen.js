@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
 import { Card } from '../components/Card';
 import { ProgressBar } from '../components/ProgressBar';
@@ -14,8 +14,14 @@ import { PACKING_CATEGORIES } from '../constants/categories';
 
 export function PackingListScreen({ tripId }) {
   const { colors, typography, spacing, radius } = useTheme();
-  const { trips, addPackItem, togglePackItem, updatePackItem, deletePackItem, regeneratePackItems } =
-    useTrips();
+  const {
+    trips,
+    addPackItem,
+    togglePackItem,
+    updatePackItem,
+    deletePackItem,
+    regeneratePacking,
+  } = useTrips();
 
   const trip = trips.find((t) => t.id === tripId);
   const [modalVisible, setModalVisible] = useState(false);
@@ -23,7 +29,7 @@ export function PackingListScreen({ tripId }) {
   const [itemText, setItemText] = useState('');
   const [itemCategory, setItemCategory] = useState('Misc');
   const [error, setError] = useState('');
-  const [weatherNote, setWeatherNote] = useState('');
+  const [regenerating, setRegenerating] = useState(false);
 
   const items = trip?.packingItems || [];
   const checkedCount = useMemo(() => items.filter((i) => i.checked).length, [items]);
@@ -76,11 +82,11 @@ export function PackingListScreen({ tripId }) {
   };
 
   const handleRegenerate = async () => {
-    const { weatherAvailable } = await regeneratePackItems(tripId, null);
-    if (!weatherAvailable) {
-      setWeatherNote('Weather not available, add weather items manually.');
-    } else {
-      setWeatherNote('');
+    setRegenerating(true);
+    try {
+      await regeneratePacking(tripId);
+    } finally {
+      setRegenerating(false);
     }
   };
 
@@ -91,145 +97,124 @@ export function PackingListScreen({ tripId }) {
     ]);
   };
 
-  if (!trip) return null;
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Card style={{ margin: spacing.lg, marginBottom: spacing.sm }}>
-        <View style={styles.progressHeader}>
-          <Text style={[typography.bodyBold, { color: colors.text }]}>
-            Packed {checkedCount} of {items.length}
-          </Text>
-          <Text style={[typography.captionBold, { color: colors.primary }]}>
-            {Math.round(progress * 100)}%
-          </Text>
-        </View>
-        <ProgressBar progress={progress} style={{ marginTop: spacing.sm }} />
-
-        <View style={[styles.actionRow, { marginTop: spacing.md, gap: spacing.sm }]}>
-          <PrimaryButton
-            title="Add Item"
-            icon="add"
-            onPress={openAddModal}
-            style={{ flex: 1, minHeight: 44 }}
-          />
-          <SecondaryButton
-            title="Regenerate"
-            icon="sparkles-outline"
-            onPress={handleRegenerate}
-            style={{ flex: 1, minHeight: 44 }}
-          />
-        </View>
-
-        {weatherNote ? (
-          <Text style={[typography.caption, { color: colors.warning, marginTop: spacing.sm }]}>
-            {weatherNote}
-          </Text>
-        ) : null}
-      </Card>
-
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 32 }}
-        renderSectionHeader={({ section: { title } }) => (
-          <Text
-            style={[
-              typography.captionBold,
-              {
-                color: colors.textSecondary,
-                backgroundColor: colors.background,
-                paddingVertical: spacing.sm,
-                textTransform: 'uppercase',
-              },
-            ]}
-          >
-            {title}
-          </Text>
-        )}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => togglePackItem(tripId, item.id)}
-            onLongPress={() => openEditModal(item)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: item.checked }}
-            style={[
-              styles.itemRow,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radius.md,
-                marginBottom: spacing.xs,
-              },
-            ]}
-          >
-            <Ionicons
-              name={item.checked ? 'checkbox' : 'square-outline'}
-              size={22}
-              color={item.checked ? colors.success : colors.textMuted}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ padding: spacing.lg, paddingBottom: spacing.sm }}>
+        <Card>
+          <View style={styles.progressHeader}>
+            <Text style={[typography.sectionHeader, { color: colors.text }]}>Packing Progress</Text>
+            <Text style={[typography.bodyBold, { color: colors.primary }]}>
+              {checkedCount} / {items.length}
+            </Text>
+          </View>
+          <ProgressBar progress={progress} color={colors.primary} style={{ marginTop: spacing.sm }} />
+          <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
+            <PrimaryButton title="+ Add Item" onPress={openAddModal} style={{ flex: 1 }} />
+            <SecondaryButton
+              title="Regenerate"
+              onPress={handleRegenerate}
+              loading={regenerating}
+              style={{ flex: 1 }}
             />
+          </View>
+        </Card>
+      </View>
+
+      {sections.length === 0 ? (
+        <EmptyState
+          icon="checkbox-outline"
+          title="Packing list is empty"
+          subtitle="Add items manually or tap Regenerate to build suggestions."
+          actionLabel="+ Add Item"
+          onAction={openAddModal}
+        />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 32 }}
+          renderSectionHeader={({ section: { title } }) => (
             <Text
               style={[
-                typography.body,
+                typography.captionBold,
                 {
-                  flex: 1,
-                  marginLeft: 12,
-                  color: item.checked ? colors.textMuted : colors.text,
-                  textDecorationLine: item.checked ? 'line-through' : 'none',
+                  color: colors.primary,
+                  marginTop: spacing.md,
+                  marginBottom: spacing.xs,
+                  textTransform: 'uppercase',
                 },
               ]}
-              numberOfLines={1}
             >
-              {item.text}
+              {title}
             </Text>
-            {item.source === 'auto' ? (
-              <View
-                style={[
-                  styles.autoBadge,
-                  { backgroundColor: colors.primaryLight, borderRadius: radius.sm },
-                ]}
-              >
-                <Text style={[typography.small, { color: colors.primary }]}>Auto</Text>
-              </View>
-            ) : null}
+          )}
+          renderItem={({ item }) => (
             <Pressable
-              onPress={() => confirmDelete(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`Delete ${item.text}`}
-              style={styles.deleteBtn}
+              onPress={() => togglePackItem(tripId, item.id)}
+              onLongPress={() => openEditModal(item)}
+              style={({ pressed }) => [
+                styles.itemRow,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderRadius: radius.input,
+                  padding: spacing.md,
+                  marginBottom: spacing.xs,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
             >
-              <Ionicons name="trash-outline" size={18} color={colors.textMuted} />
+              <Ionicons
+                name={item.checked ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={item.checked ? colors.success : colors.textMuted}
+              />
+              <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                <Text
+                  style={[
+                    typography.body,
+                    {
+                      color: item.checked ? colors.textMuted : colors.text,
+                      textDecorationLine: item.checked ? 'line-through' : 'none',
+                    },
+                  ]}
+                >
+                  {item.text}
+                </Text>
+                <Text style={[typography.caption, { color: colors.textMuted }]}>
+                  {item.source === 'manual' ? 'Manual' : item.sourceLabel || 'Auto'}
+                </Text>
+              </View>
+              <Pressable onPress={() => openEditModal(item)} hitSlop={8} style={{ padding: 4 }}>
+                <Ionicons name="create-outline" size={18} color={colors.textMuted} />
+              </Pressable>
+              <Pressable onPress={() => confirmDelete(item)} hitSlop={8} style={{ padding: 4 }}>
+                <Ionicons name="trash-outline" size={18} color={colors.danger} />
+              </Pressable>
             </Pressable>
-          </Pressable>
-        )}
-        ListEmptyComponent={
-          <EmptyState
-            icon="briefcase-outline"
-            title="Packing list is empty"
-            subtitle="Add items manually or tap Regenerate to get smart suggestions."
-          />
-        }
-      />
+          )}
+        />
+      )}
 
       <ModalSheet
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        title={editingItem ? 'Edit Item' : 'Add Packing Item'}
+        title={editingItem ? 'Edit Packing Item' : 'Add Packing Item'}
       >
         <Input
-          label="Item Name *"
-          placeholder="e.g., Sunglasses"
+          label="Item Name"
           value={itemText}
-          onChangeText={(v) => {
-            setItemText(v);
-            if (error) setError('');
+          onChangeText={(t) => {
+            setItemText(t);
+            setError('');
           }}
+          placeholder="e.g. Power adapter"
           error={error}
         />
-        <Text style={[typography.captionBold, { color: colors.textSecondary, marginBottom: 8 }]}>
+        <Text style={[typography.captionBold, { color: colors.textMuted, marginBottom: spacing.xs }]}>
           Category
         </Text>
-        <View style={[styles.chipsWrap, { marginBottom: spacing.lg }]}>
+        <View style={[styles.chipWrap, { marginBottom: spacing.lg }]}>
           {PACKING_CATEGORIES.map((cat) => (
             <Chip
               key={cat}
@@ -239,25 +224,26 @@ export function PackingListScreen({ tripId }) {
             />
           ))}
         </View>
-        <PrimaryButton title={editingItem ? 'Save' : 'Add Item'} onPress={handleSaveItem} />
+        <PrimaryButton title="Save Item" onPress={handleSaveItem} />
       </ModalSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  progressHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  actionRow: { flexDirection: 'row' },
+  progressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
     borderWidth: 1,
   },
-  autoBadge: { paddingHorizontal: 6, paddingVertical: 2, marginRight: 6 },
-  deleteBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
 });

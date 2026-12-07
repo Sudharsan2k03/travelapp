@@ -1,39 +1,34 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
 import { Chip } from './Chip';
 
-export function TripPicker() {
+export function TripPicker({ selectedId, onSelect }) {
+  const { spacing } = useTheme();
   const { trips, selectedTripId, setSelectedTripId } = useTrips();
 
-  if (trips.length === 0) return null;
+  if (!trips.length) return null;
+
+  const activeId = selectedId !== undefined ? selectedId : selectedTripId;
+  const handleSelect = onSelect || setSelectedTripId;
 
   return (
-    <View style={styles.container}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+    <View style={{ marginBottom: spacing.sm }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}
+      >
         {trips.map((trip) => (
           <Chip
             key={trip.id}
             label={trip.name}
-            selected={trip.id === selectedTripId}
-            onPress={() => setSelectedTripId(trip.id)}
-            style={styles.chip}
+            selected={trip.id === activeId}
+            onPress={() => handleSelect(trip.id)}
           />
         ))}
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: 12,
-  },
-  scroll: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  chip: {
-    marginRight: 8,
-  },
-});

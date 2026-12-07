@@ -1,54 +1,108 @@
+import { BUILTIN_TRIP_TYPES } from '../constants/tripTypes';
+import { isIndianHillStation } from '../constants/hillStations';
 import { generateId } from '../utils/ids';
 
-const TRIP_TYPE_ITEMS = {
-  beach: [
-    { text: 'Swimwear', category: 'Clothing' },
-    { text: 'Sunscreen', category: 'Toiletries' },
-    { text: 'Sunglasses', category: 'Misc' },
-    { text: 'Flip-flops', category: 'Clothing' },
-  ],
-  hiking: [
-    { text: 'Walking shoes', category: 'Clothing' },
-    { text: 'Rain jacket', category: 'Clothing' },
-    { text: 'Water bottle', category: 'Misc' },
-    { text: 'First aid kit', category: 'Medicine' },
-  ],
-  business: [
-    { text: 'Formal shirts', category: 'Clothing' },
-    { text: 'Laptop', category: 'Electronics' },
-    { text: 'Laptop charger', category: 'Electronics' },
-    { text: 'ID card', category: 'Documents' },
-  ],
-  winter: [
-    { text: 'Thermal wear', category: 'Clothing' },
-    { text: 'Gloves', category: 'Clothing' },
-    { text: 'Woolen cap', category: 'Clothing' },
-    { text: 'Moisturizer', category: 'Toiletries' },
-  ],
-  city: [
-    { text: 'Comfortable shoes', category: 'Clothing' },
-    { text: 'Power bank', category: 'Electronics' },
-    { text: 'Map or offline maps note', category: 'Documents' },
-  ],
-  family: [
-    { text: "Kids' medicine", category: 'Medicine' },
-    { text: 'Snacks', category: 'Misc' },
-    { text: 'Extra bag', category: 'Misc' },
-  ],
-  other: [],
+const ITEM_CATEGORY_MAP = {
+  'passport or id': 'Documents',
+  'id card': 'Documents',
+  'offline map note': 'Documents',
+  'passport validity check': 'Documents',
+  'visa or evisa check': 'Documents',
+  'travel insurance': 'Documents',
+  'phone charger': 'Electronics',
+  'laptop': 'Electronics',
+  'laptop charger': 'Electronics',
+  'power bank': 'Electronics',
+  'power adapter': 'Electronics',
+  'toothbrush': 'Toiletries',
+  'toothpaste': 'Toiletries',
+  'sunscreen': 'Toiletries',
+  'moisturizer': 'Toiletries',
+  'detergent': 'Toiletries',
+  'medicines': 'Medicine',
+  'first aid kit': 'Medicine',
+  "kids' medicine": 'Medicine',
+  'sleepwear': 'Clothing',
+  'swimwear': 'Clothing',
+  'flip-flops': 'Clothing',
+  'walking shoes': 'Clothing',
+  'rain jacket': 'Clothing',
+  'formal shirts': 'Clothing',
+  'thermal wear': 'Clothing',
+  'gloves': 'Clothing',
+  'woolen cap': 'Clothing',
+  'comfortable shoes': 'Clothing',
+  'cap': 'Clothing',
+  'light cotton clothes': 'Clothing',
+  'jacket': 'Clothing',
+  'sweater': 'Clothing',
+  'warm layers': 'Clothing',
+  'closed shoes note': 'Clothing',
+  'second pair of shoes': 'Clothing',
+  'sunglasses': 'Misc',
+  'water bottle': 'Misc',
+  'snacks': 'Misc',
+  'extra bag': 'Misc',
+  'umbrella or raincoat': 'Misc',
+  'laundry bag': 'Misc',
 };
 
+function inferCategory(text) {
+  const key = (text || '').trim().toLowerCase();
+  if (ITEM_CATEGORY_MAP[key]) return ITEM_CATEGORY_MAP[key];
+  if (key.startsWith('underwear') || key.startsWith('socks') || key.startsWith('change of clothes')) {
+    return 'Clothing';
+  }
+  return 'Misc';
+}
+
+function resolveTripTypeTemplate(tripType) {
+  if (!tripType) return [];
+  if (typeof tripType === 'string') {
+    const found = BUILTIN_TRIP_TYPES.find(
+      (t) =>
+        t.builtinKey === tripType.toLowerCase() ||
+        t.name.toLowerCase() === tripType.toLowerCase() ||
+        t.id === tripType
+    );
+    return found ? found.packingTemplate : [];
+  }
+  if (Array.isArray(tripType.packingTemplate)) {
+    return tripType.packingTemplate;
+  }
+  if (tripType.builtinKey) {
+    const found = BUILTIN_TRIP_TYPES.find((t) => t.builtinKey === tripType.builtinKey);
+    return found ? found.packingTemplate : [];
+  }
+  return [];
+}
+
 /**
- * Generates an automatic packing list based on trip type, duration, and weather forecast.
+ * Pure rule-based smart packing list generator.
+ * Combines base items, trip type rules, length rules, hill station rules,
+ * foreign destination rules, and OpenWeatherMap forecast rules across all destinations.
+ *
  * @param {{
- *   tripType?: string,
+ *   tripType?: string | { name?: string, builtinKey?: string, packingTemplate?: string[] },
  *   days?: number,
- *   weather?: { daily?: Array<{ minTemp: number, maxTemp: number, rainProb: number }> } | null,
- *   destinations?: Array
+ *   destinations?: Array<{ id?: string, name: string, country?: string }>,
+ *   forecasts?: Record<string, { daily?: Array<{ minTemp?: number, maxTemp?: number, rainProb?: number }> }>
  * }} params
- * @returns {{ items: Array<{ id: string, text: string, category: string, checked: boolean, source: 'auto' }>, weatherAvailable: boolean }}
+ * @returns {Array<{
+ *   id: string,
+ *   text: string,
+ *   category: string,
+ *   checked: boolean,
+ *   source: 'auto',
+ *   sourceLabel?: string
+ * }>}
  */
-export function generatePackingList({ tripType = 'other', days = 1, weather = null } = {}) {
+export function generatePackingList({
+  tripType = 'other',
+  days = 1,
+  destinations = [],
+  forecasts = {},
+} = {}) {
   const safeDays = Math.max(1, Number(days) || 1);
   const clothesSets = Math.max(1, Math.ceil(safeDays / 2));
 
@@ -60,68 +114,101 @@ export function generatePackingList({ tripType = 'other', days = 1, weather = nu
     { text: 'Medicines', category: 'Medicine' },
     { text: `Underwear (${safeDays + 1})`, category: 'Clothing' },
     { text: `Socks (${safeDays + 1})`, category: 'Clothing' },
-    { text: `Change of clothes (${clothesSets} sets)`, category: 'Clothing' },
+    { text: `Change of clothes (${clothesSets})`, category: 'Clothing' },
     { text: 'Sleepwear', category: 'Clothing' },
   ];
 
-  // Trip type rules
-  const typeExtras = TRIP_TYPE_ITEMS[tripType] || [];
-  rawItems.push(...typeExtras);
+  // Trip type rules (built-in or custom packingTemplate)
+  const templateItems = resolveTripTypeTemplate(tripType);
+  for (const itemText of templateItems) {
+    const trimmed = (itemText || '').trim();
+    if (trimmed) {
+      rawItems.push({ text: trimmed, category: inferCategory(trimmed) });
+    }
+  }
 
   // Length rules
   if (safeDays > 7) {
     rawItems.push({ text: 'Laundry bag', category: 'Misc' });
-    rawItems.push({ text: 'Extra detergent note', category: 'Toiletries' });
+    rawItems.push({ text: 'Detergent', category: 'Toiletries' });
   }
   if (safeDays > 14) {
     rawItems.push({ text: 'Second pair of shoes', category: 'Clothing' });
   }
 
-  // Weather rules
-  let weatherAvailable = false;
-  const daily = weather?.daily;
-  if (Array.isArray(daily) && daily.length > 0) {
-    weatherAvailable = true;
-    const maxTemp = Math.max(...daily.map((d) => d.maxTemp ?? -Infinity));
-    const minTemp = Math.min(...daily.map((d) => d.minTemp ?? Infinity));
-    const hasRain = daily.some((d) => (d.rainProb ?? 0) > 40);
+  // Per-destination rules (hill station, foreign, and weather)
+  const destList = Array.isArray(destinations) ? destinations : [];
+  for (const dest of destList) {
+    const destName = (dest?.name || '').trim();
+    const country = (dest?.country || '').trim().toUpperCase();
+    const label = destName ? `Auto · ${destName}` : 'Auto';
 
-    if (maxTemp > 30) {
-      rawItems.push({ text: 'Sunscreen', category: 'Toiletries' });
-      rawItems.push({ text: 'Cap', category: 'Clothing' });
-      rawItems.push({ text: 'Light cotton clothes', category: 'Clothing' });
+    if (isIndianHillStation(destName, country)) {
+      rawItems.push({ text: 'Jacket', category: 'Clothing', sourceLabel: label });
+      rawItems.push({ text: 'Warm layers', category: 'Clothing', sourceLabel: label });
+      rawItems.push({ text: 'Closed shoes note', category: 'Clothing', sourceLabel: label });
     }
-    if (minTemp < 15) {
-      rawItems.push({ text: 'Jacket or sweater', category: 'Clothing' });
+
+    if (country && country !== 'IN') {
+      rawItems.push({ text: 'Passport validity check', category: 'Documents', sourceLabel: label });
+      rawItems.push({ text: 'Visa or eVisa check', category: 'Documents', sourceLabel: label });
+      rawItems.push({ text: 'Travel insurance', category: 'Documents', sourceLabel: label });
+      rawItems.push({ text: 'Power adapter', category: 'Electronics', sourceLabel: label });
     }
-    if (hasRain) {
-      rawItems.push({ text: 'Umbrella or raincoat', category: 'Misc' });
+
+    const forecast =
+      (dest?.id && forecasts?.[dest.id]) ||
+      (destName && forecasts?.[destName]) ||
+      null;
+    const daily = forecast?.daily;
+
+    if (Array.isArray(daily) && daily.length > 0) {
+      const maxTemp = Math.max(...daily.map((d) => d.maxTemp ?? -Infinity));
+      const minTemp = Math.min(...daily.map((d) => d.minTemp ?? Infinity));
+      const hasRain = daily.some((d) => (d.rainProb ?? 0) > 40);
+
+      if (maxTemp > 30) {
+        rawItems.push({ text: 'Sunscreen', category: 'Toiletries', sourceLabel: label });
+        rawItems.push({ text: 'Cap', category: 'Clothing', sourceLabel: label });
+        rawItems.push({ text: 'Sunglasses', category: 'Misc', sourceLabel: label });
+        rawItems.push({ text: 'Light cotton clothes', category: 'Clothing', sourceLabel: label });
+        rawItems.push({ text: 'Water bottle', category: 'Misc', sourceLabel: label });
+      }
+      if (minTemp < 15) {
+        rawItems.push({ text: 'Jacket', category: 'Clothing', sourceLabel: label });
+        rawItems.push({ text: 'Sweater', category: 'Clothing', sourceLabel: label });
+        rawItems.push({ text: 'Woolen cap', category: 'Clothing', sourceLabel: label });
+      }
+      if (hasRain) {
+        rawItems.push({ text: 'Umbrella or raincoat', category: 'Misc', sourceLabel: label });
+      }
     }
   }
 
-  // Deduplicate by lowercase text
+  // Deduplicate case-insensitively across all items
   const seen = new Set();
   const items = [];
   for (const item of rawItems) {
-    const key = item.text.toLowerCase();
+    const key = item.text.trim().toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       items.push({
         id: generateId('pack'),
         text: item.text,
-        category: item.category,
+        category: item.category || inferCategory(item.text),
         checked: false,
         source: 'auto',
+        ...(item.sourceLabel ? { sourceLabel: item.sourceLabel } : {}),
       });
     }
   }
 
-  return { items, weatherAvailable };
+  return items;
 }
 
 /**
  * Merges newly generated auto items into an existing packing list without
- * removing manual items or resetting checked state.
+ * removing manual items or changing the checked state of existing items.
  * @param {Array} existingItems
  * @param {Array} generatedItems
  * @returns {Array}

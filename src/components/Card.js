@@ -1,20 +1,19 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 
-export function Card({ children, style }) {
-  const { colors, radius, spacing, shadows } = useTheme();
+export function Card({ children, style, alt = false }) {
+  const { colors, spacing, radius } = useTheme();
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: colors.surface,
-          borderRadius: radius.lg,
-          padding: spacing.lg,
+          backgroundColor: alt ? colors.surfaceAlt : colors.surface,
           borderColor: colors.border,
+          borderRadius: radius.card,
+          padding: spacing.lg,
         },
-        shadows.sm,
         style,
       ]}
     >

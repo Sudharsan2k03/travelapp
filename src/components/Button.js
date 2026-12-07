@@ -1,102 +1,73 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 
-export function PrimaryButton({
+export function Button({
   title,
   onPress,
-  icon,
-  loading = false,
-  disabled = false,
   variant = 'primary',
+  disabled = false,
+  loading = false,
   style,
-  accessibilityLabel,
+  textStyle,
 }) {
-  const { colors, radius, typography } = useTheme();
-  const bgColor =
+  const { colors, typography, radius, spacing } = useTheme();
+
+  const variantStyle =
     variant === 'danger'
-      ? colors.danger
-      : variant === 'success'
-      ? colors.success
-      : colors.primary;
+      ? { backgroundColor: colors.danger, borderColor: colors.danger }
+      : variant === 'secondary'
+      ? { backgroundColor: colors.surfaceAlt, borderColor: colors.border }
+      : { backgroundColor: colors.primary, borderColor: colors.primary };
+
+  const textColor = variant === 'secondary' ? colors.text : colors.primaryText;
 
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel || title}
+      accessibilityLabel={title}
       style={({ pressed }) => [
-        styles.button,
+        styles.base,
+        variantStyle,
         {
-          backgroundColor: bgColor,
-          borderRadius: radius.md,
-          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          borderRadius: radius.input,
+          paddingVertical: spacing.md,
+          paddingHorizontal: spacing.lg,
+          opacity: disabled || loading ? 0.5 : pressed ? 0.85 : 1,
         },
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={colors.white} size="small" />
+        <ActivityIndicator size="small" color={textColor} />
       ) : (
-        <>
-          {icon ? (
-            <Ionicons name={icon} size={18} color={colors.white} style={styles.icon} />
-          ) : null}
-          <Text style={[typography.bodyBold, { color: colors.white }]}>{title}</Text>
-        </>
+        <Text style={[typography.bodyBold, { color: textColor }, textStyle]} numberOfLines={1}>
+          {title}
+        </Text>
       )}
     </Pressable>
   );
 }
 
-export function SecondaryButton({
-  title,
-  onPress,
-  icon,
-  disabled = false,
-  style,
-  accessibilityLabel,
-}) {
-  const { colors, radius, typography } = useTheme();
+export function PrimaryButton(props) {
+  return <Button {...props} variant="primary" />;
+}
 
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel || title}
-      style={({ pressed }) => [
-        styles.button,
-        {
-          backgroundColor: colors.surfaceSecondary,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: colors.border,
-          opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
-        },
-        style,
-      ]}
-    >
-      {icon ? (
-        <Ionicons name={icon} size={18} color={colors.text} style={styles.icon} />
-      ) : null}
-      <Text style={[typography.bodyBold, { color: colors.text }]}>{title}</Text>
-    </Pressable>
-  );
+export function SecondaryButton(props) {
+  return <Button {...props} variant="secondary" />;
+}
+
+export function DangerButton(props) {
+  return <Button {...props} variant="danger" />;
 }
 
 const styles = StyleSheet.create({
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
+  base: {
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  icon: {
-    marginRight: 8,
+    minHeight: 48,
   },
 });

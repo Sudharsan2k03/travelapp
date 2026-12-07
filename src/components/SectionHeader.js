@@ -1,15 +1,20 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTheme } from '../theme';
 
-export function SectionHeader({ title, right, style }) {
+export function SectionHeader({ title, actionLabel, onAction, style }) {
   const { colors, typography, spacing } = useTheme();
+
   return (
-    <View style={[styles.row, { marginVertical: spacing.sm }, style]}>
-      <Text style={[typography.h3, { color: colors.text }]} numberOfLines={1}>
+    <View style={[styles.row, { marginBottom: spacing.sm }, style]}>
+      <Text style={[typography.sectionHeader, { color: colors.text, flex: 1 }]} numberOfLines={1}>
         {title}
       </Text>
-      {right ? <View>{right}</View> : null}
+      {actionLabel && onAction ? (
+        <Pressable onPress={onAction} hitSlop={8}>
+          <Text style={[typography.captionBold, { color: colors.primary }]}>{actionLabel}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

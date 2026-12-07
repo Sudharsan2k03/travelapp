@@ -7,31 +7,34 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
 import { useWeather } from '../hooks/useWeather';
+import { Screen } from '../components/Screen';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
-import { TripPicker } from '../components/TripPicker';
-import { formatDate, formatTemp, formatWindSpeed, getTripDays } from '../utils/format';
+import { PrimaryButton } from '../components/Button';
+import { CitySearchBox } from '../components/CitySearchBox';
+import { WeatherForecastView } from '../components/WeatherForecastView';
 import { generatePackingList } from '../services/packingGenerator';
+import { getTripDays } from '../utils/format';
 
-export function WeatherScreen({ tripId: propTripId }) {
+export function WeatherScreen({ navigation, tripId: propTripId }) {
   const isEmbedded = Boolean(propTripId);
-  const { colors, typography, spacing, radius } = useTheme();
-  const { trips, selectedTripId, settings } = useTrips();
+  const { colors, typography, spacing } = useTheme();
+  const { trips, tripTypes, settings } = useTrips();
   const units = settings.weatherUnits || 'metric';
 
-  const activeTripId = propTripId || selectedTripId;
-  const trip = trips.find((t) => t.id === activeTripId);
+  // Standalone city search state
+  const [searchedCity, setSearchedCity] = useState(null);
+
+  // Embedded trip destination state
+  const trip = trips.find((t) => t.id === propTripId);
   const destinations = useMemo(
     () => [...(trip?.destinations || [])].sort((a, b) => a.order - b.order),
     [trip?.destinations]
   );
-
   const [selectedDestId, setSelectedDestId] = useState(destinations[0]?.id || null);
 
   useEffect(() => {
@@ -42,57 +45,49 @@ export function WeatherScreen({ tripId: propTripId }) {
     }
   }, [destinations, selectedDestId]);
 
-  const activeDest = destinations.find((d) => d.id === selectedDestId) || null;
-  const { data, loading, refreshing, refresh } = useWeather(activeDest);
+  const activeTarget = isEmbedded
+    ? destinations.find((d) => d.id === selectedDestId) || null
+    : searchedCity;
+
+  const { data, loading, refreshing, refresh } = useWeather(activeTarget);
 
   const packingNote = useMemo(() => {
-    if (!data?.daily?.length || !trip) return null;
+    if (!isEmbedded || !data?.daily?.length || !trip) return null;
+    const typeObj = tripTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
     const days = getTripDays(trip.startDate, trip.endDate);
-    const { items } = generatePackingList({
-      tripType: trip.tripType,
+    const items = generatePackingList({
+      tripType: typeObj,
       days,
-      weather: data,
+      destinations: activeTarget ? [activeTarget] : [],
+      forecasts: activeTarget ? { [activeTarget.id || activeTarget.name]: data } : {},
     });
-    const weatherSpecific = items.filter((i) =>
-      ['Sunscreen', 'Cap', 'Light cotton clothes', 'Jacket or sweater', 'Umbrella or raincoat'].includes(
-        i.text
-      )
-    );
-    if (weatherSpecific.length === 0) {
+    const destItems = items.filter((i) => i.sourceLabel);
+    if (destItems.length === 0) {
       return 'Mild weather expected — standard packing items should be plenty.';
     }
-    return `Recommended for this forecast: ${weatherSpecific.map((i) => i.text).join(', ')}.`;
-  }, [data, trip]);
+    return `What to pack: ${destItems.map((i) => i.text).join(', ')}.`;
+  }, [isEmbedded, data, trip, tripTypes, activeTarget]);
 
-  const Container = isEmbedded ? View : SafeAreaView;
-  const containerProps = isEmbedded ? {} : { edges: ['top'] };
-
-  if (!trip) {
-    return (
-      <Container style={[styles.container, { backgroundColor: colors.background }]} {...containerProps}>
-        <EmptyState
-          icon="partly-sunny-outline"
-          title="No trip selected"
-          subtitle="Create a trip and add destinations to view weather forecasts."
-        />
-      </Container>
-    );
-  }
+  if (isEmbedded && !trip) return null;
 
   return (
-    <Container style={[styles.container, { backgroundColor: colors.background }]} {...containerProps}>
+    <Screen safe={!isEmbedded}>
       {!isEmbedded ? (
-        <View style={{ paddingTop: spacing.md }}>
-          <TripPicker />
+        <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
+          <Text style={[typography.title, { color: colors.text, marginBottom: spacing.sm }]}>
+            Weather
+          </Text>
+          <CitySearchBox
+            onSelectCity={(city) => setSearchedCity(city)}
+            placeholder="Search any city (e.g. Ooty, IN)"
+          />
         </View>
-      ) : null}
-
-      {destinations.length > 1 ? (
+      ) : destinations.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: 8 }}
-          style={{ maxHeight: 52 }}
+          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm }}
+          style={{ maxHeight: 56 }}
         >
           {destinations.map((dest) => (
             <Chip
@@ -111,131 +106,69 @@ export function WeatherScreen({ tripId: propTripId }) {
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
         }
       >
-        {destinations.length === 0 ? (
+        {!activeTarget ? (
           <EmptyState
-            icon="location-outline"
-            title="No destinations added"
-            subtitle="Add a destination to this trip to see its current weather and 5-day forecast."
+            icon="partly-sunny-outline"
+            title={isEmbedded ? 'No destinations added' : 'Search a city'}
+            subtitle={
+              isEmbedded
+                ? 'Add a destination in the Destinations tab to view its weather.'
+                : 'Search any city above to check current conditions, 5-day forecast, and start a trip.'
+            }
           />
-        ) : loading && !data ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 8 }]}>
-              Fetching forecast...
-            </Text>
-          </View>
-        ) : data?.error === 'MISSING_API_KEY' ? (
-          <Card>
-            <View style={styles.row}>
-              <Ionicons name="key-outline" size={24} color={colors.warning} />
-              <Text style={[typography.h3, { color: colors.text, marginLeft: 10 }]}>
-                Weather API Key Missing
-              </Text>
+        ) : (
+          <View>
+            <View style={[styles.headerRow, { marginBottom: spacing.md }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[typography.sectionHeader, { color: colors.text }]} numberOfLines={1}>
+                  {activeTarget.name}
+                  {activeTarget.country ? `, ${activeTarget.country}` : ''}
+                </Text>
+              </View>
+              {!isEmbedded ? (
+                <PrimaryButton
+                  title="Create trip here"
+                  onPress={() =>
+                    navigation.navigate('TripForm', { initialDestination: activeTarget })
+                  }
+                  style={{ minHeight: 40, paddingVertical: spacing.xs, paddingHorizontal: spacing.md }}
+                />
+              ) : null}
             </View>
-            <Text style={[typography.body, { color: colors.textSecondary, marginTop: spacing.sm }]}>
-              To view live weather, add your OpenWeatherMap API key to your `.env` file as
-              `EXPO_PUBLIC_OPENWEATHER_API_KEY=your_key` and restart Expo.
-            </Text>
-          </Card>
-        ) : data?.error && !data?.current ? (
-          <Card>
-            <Text style={[typography.h3, { color: colors.danger }]}>Weather Unavailable</Text>
-            <Text style={[typography.body, { color: colors.textSecondary, marginTop: 6 }]}>
-              {data.error}
-            </Text>
-          </Card>
-        ) : data?.current ? (
-          <>
-            {data.isCached ? (
-              <View
-                style={[
-                  styles.cacheBanner,
-                  {
-                    backgroundColor: colors.warningLight,
-                    borderRadius: radius.md,
-                    marginBottom: spacing.md,
-                  },
-                ]}
-              >
-                <Ionicons name="cloud-offline-outline" size={18} color={colors.warning} />
-                <Text style={[typography.caption, { color: colors.text, marginLeft: 8, flex: 1 }]}>
-                  {data.error || 'Showing cached weather'} • Last updated{' '}
-                  {data.fetchedAt ? formatDate(new Date(data.fetchedAt).toISOString()) : ''}
-                </Text>
+
+            {loading && !data ? (
+              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={colors.primary} />
               </View>
-            ) : null}
-
-            <Card style={{ marginBottom: spacing.md }}>
-              <Text style={[typography.captionBold, { color: colors.primary }]}>
-                {activeDest?.name}
-                {activeDest?.country ? `, ${activeDest.country}` : ''}
-              </Text>
-              <View style={[styles.currentRow, { marginTop: spacing.sm }]}>
-                <Text style={[styles.bigTemp, { color: colors.text }]}>
-                  {formatTemp(data.current.temp, units)}
-                </Text>
-                <View style={{ flex: 1, marginLeft: 16 }}>
-                  <Text style={[typography.h3, { color: colors.text }]}>
-                    {data.current.condition}
-                  </Text>
-                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                    Feels like {formatTemp(data.current.feelsLike, units)} • Humidity{' '}
-                    {data.current.humidity}%
-                  </Text>
-                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                    Wind {formatWindSpeed(data.current.windSpeed, units)}
-                  </Text>
-                </View>
-              </View>
-            </Card>
-
-            {packingNote ? (
-              <Card style={{ marginBottom: spacing.md, backgroundColor: colors.primaryLight }}>
-                <View style={styles.row}>
-                  <Ionicons name="sparkles-outline" size={20} color={colors.primary} />
-                  <Text style={[typography.bodyBold, { color: colors.text, marginLeft: 8 }]}>
-                    What to Pack
-                  </Text>
-                </View>
-                <Text style={[typography.body, { color: colors.text, marginTop: 6 }]}>
-                  {packingNote}
-                </Text>
+            ) : data?.error && !data?.current ? (
+              <Card>
+                <Text style={[typography.body, { color: colors.warning }]}>{data.error}</Text>
               </Card>
-            ) : null}
-
-            <Text style={[typography.h3, { color: colors.text, marginBottom: spacing.sm }]}>
-              5-Day Forecast
-            </Text>
-            {data.daily.map((day) => (
-              <Card key={day.date} style={{ marginBottom: spacing.sm, padding: spacing.md }}>
-                <View style={styles.forecastRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[typography.bodyBold, { color: colors.text }]}>
-                      {formatDate(day.date)}
+            ) : (
+              <>
+                <WeatherForecastView data={data} units={units} />
+                {packingNote ? (
+                  <Card alt style={{ marginTop: spacing.md }}>
+                    <Text style={[typography.captionBold, { color: colors.primary, marginBottom: 4 }]}>
+                      What to pack
                     </Text>
-                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                      {day.condition} • Rain {day.rainProb}%
-                    </Text>
-                  </View>
-                  <Text style={[typography.bodyBold, { color: colors.text }]}>
-                    {formatTemp(day.minTemp, units)} / {formatTemp(day.maxTemp, units)}
-                  </Text>
-                </View>
-              </Card>
-            ))}
-          </>
-        ) : null}
+                    <Text style={[typography.body, { color: colors.text }]}>{packingNote}</Text>
+                  </Card>
+                ) : null}
+              </>
+            )}
+          </View>
+        )}
       </ScrollView>
-    </Container>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 48 },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  cacheBanner: { flexDirection: 'row', alignItems: 'center', padding: 12 },
-  currentRow: { flexDirection: 'row', alignItems: 'center' },
-  bigTemp: { fontSize: 44, fontWeight: '700' },
-  forecastRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
 });
