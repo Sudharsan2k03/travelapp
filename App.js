@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
@@ -12,12 +12,17 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function AppContent({ startTime }) {
   const { loading } = useTrips();
   const hidNative = useRef(false);
+  const [splashDone, setSplashDone] = useState(false);
 
   const hideNativeSplash = useCallback(() => {
     if (!hidNative.current) {
       hidNative.current = true;
       SplashScreen.hideAsync().catch(() => {});
     }
+  }, []);
+
+  const handleSplashFinish = useCallback(() => {
+    setSplashDone(true);
   }, []);
 
   useEffect(() => {
@@ -28,8 +33,14 @@ function AppContent({ startTime }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }} onLayout={hideNativeSplash}>
-      <RootNavigator />
-      <AppSplash startTime={startTime} ready={!loading} />
+      {splashDone ? <RootNavigator /> : null}
+      {!splashDone ? (
+        <AppSplash
+          startTime={startTime}
+          ready={!loading}
+          onFinish={handleSplashFinish}
+        />
+      ) : null}
     </View>
   );
 }

@@ -5,7 +5,7 @@ import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
 import { Card } from '../components/Card';
 import { ProgressBar } from '../components/ProgressBar';
-import { PrimaryButton, SecondaryButton } from '../components/Button';
+import { PrimaryButton } from '../components/Button';
 import { ModalSheet } from '../components/ModalSheet';
 import { Input } from '../components/Input';
 import { Chip } from '../components/Chip';
@@ -20,7 +20,6 @@ export function PackingListScreen({ tripId }) {
     togglePackItem,
     updatePackItem,
     deletePackItem,
-    regeneratePacking,
   } = useTrips();
 
   const trip = trips.find((t) => t.id === tripId);
@@ -29,7 +28,6 @@ export function PackingListScreen({ tripId }) {
   const [itemText, setItemText] = useState('');
   const [itemCategory, setItemCategory] = useState('Misc');
   const [error, setError] = useState('');
-  const [regenerating, setRegenerating] = useState(false);
 
   const items = trip?.packingItems || [];
   const checkedCount = useMemo(() => items.filter((i) => i.checked).length, [items]);
@@ -81,15 +79,6 @@ export function PackingListScreen({ tripId }) {
     setModalVisible(false);
   };
 
-  const handleRegenerate = async () => {
-    setRegenerating(true);
-    try {
-      await regeneratePacking(tripId);
-    } finally {
-      setRegenerating(false);
-    }
-  };
-
   const confirmDelete = (item) => {
     Alert.alert('Delete Item', `Remove "${item.text}" from your packing list?`, [
       { text: 'Cancel', style: 'cancel' },
@@ -108,15 +97,11 @@ export function PackingListScreen({ tripId }) {
             </Text>
           </View>
           <ProgressBar progress={progress} color={colors.primary} style={{ marginTop: spacing.sm }} />
-          <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md }}>
-            <PrimaryButton title="+ Add Item" onPress={openAddModal} style={{ flex: 1 }} />
-            <SecondaryButton
-              title="Regenerate"
-              onPress={handleRegenerate}
-              loading={regenerating}
-              style={{ flex: 1 }}
-            />
-          </View>
+          <PrimaryButton
+            title="+ Add Item"
+            onPress={openAddModal}
+            style={{ marginTop: spacing.md }}
+          />
         </Card>
       </View>
 
@@ -124,7 +109,7 @@ export function PackingListScreen({ tripId }) {
         <EmptyState
           icon="checkbox-outline"
           title="Packing list is empty"
-          subtitle="Add items manually or tap Regenerate to build suggestions."
+          subtitle="Tap + Add Item to add things you want to pack."
           actionLabel="+ Add Item"
           onAction={openAddModal}
         />
@@ -181,14 +166,18 @@ export function PackingListScreen({ tripId }) {
                 >
                   {item.text}
                 </Text>
-                <Text style={[typography.caption, { color: colors.textMuted }]}>
-                  {item.source === 'manual' ? 'Manual' : item.sourceLabel || 'Auto'}
-                </Text>
+                {item.source === 'manual' ? (
+                  <Text style={[typography.caption, { color: colors.textMuted }]}>Manual</Text>
+                ) : item.sourceLabel ? (
+                  <Text style={[typography.caption, { color: colors.textMuted }]}>
+                    {item.sourceLabel}
+                  </Text>
+                ) : null}
               </View>
-              <Pressable onPress={() => openEditModal(item)} hitSlop={8} style={{ padding: 4 }}>
+              <Pressable onPress={() => openEditModal(item)} hitSlop={8} style={styles.iconBtn}>
                 <Ionicons name="create-outline" size={18} color={colors.textMuted} />
               </Pressable>
-              <Pressable onPress={() => confirmDelete(item)} hitSlop={8} style={{ padding: 4 }}>
+              <Pressable onPress={() => confirmDelete(item)} hitSlop={8} style={styles.iconBtn}>
                 <Ionicons name="trash-outline" size={18} color={colors.danger} />
               </Pressable>
             </Pressable>
@@ -240,6 +229,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
+    minHeight: 48,
+  },
+  iconBtn: {
+    minWidth: 36,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipWrap: {
     flexDirection: 'row',

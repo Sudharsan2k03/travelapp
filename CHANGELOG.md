@@ -1,10 +1,14 @@
 # Changelog
 
+## v3.1.0
+
+- **Full-Screen Splash Fix**: Moved `AppSplash` outside `NavigationContainer` with a 180 px icon, 22 bold title, 2000 ms display, and 300 ms fade-out without rendering tabs behind it during the fade.
+- **5-Day Forecast Row Redesign**: Added `ForecastRow` showing bold date + weekday, condition icon, `max / min` temperature, and a second line with most common description, average humidity, average wind speed, and rain chance only when `> 0%`.
+- **Automatic Packing Updates**: Replaced the manual Regenerate button with automatic packing reconciliation on trip creation, destination add/remove, forecast load, and date or trip type edits (preserving manual items and checked states).
+- **Trip Details Flow & Cleanup**: Reordered Trip Details sections to `Overview → Destinations → Weather → Packing → Budget`; removed route map/WebView (`react-native-webview`), `DestinationWeather` screen, and `"What to Pack"` section; embedded full 5-day forecast rows directly in Destination cards.
+- **Keyboard-Safe Bottom Sheets & About Section**: Added Android keyboard padding to `ModalSheet`, updated About with 56 px icon, `Version 3.1.0`, privacy lock note, `Sudharsan R`, and red-bordered Danger Zone with typed `DELETE` confirmation.
+- **Tests**: Updated Jest suite for `reconcilePackingItems` and extended daily forecast aggregation metrics.
+
 ## v3.0.0
 
-- **Dark-Only Theme & UI Refresh**: Standardized on the dark navy/slate palette (`#0F172A`, `#1E293B`, `#38BDF8`) and shared UI components (`Screen`, `Stepper`, `DateField`, `SectionHeader`, `ListItem`, etc.). Removed light/system theme options.
-- **App Icon & Splash**: Updated `icon.png`, generated centered `adaptive-icon.png`, `splash-icon.png`, and `favicon.png`, and added `expo-splash-screen` + 2-second `AppSplash` fade-out transition.
-- **Navigation & Flow**: Reordered bottom tabs to `Weather`, `Trips`, `Budget`, `Settings` (opening on `Weather`). Added standalone city search on Weather, `Create trip here` flow, `DestinationWeather` screen, and `ManageTripTypesModal`.
-- **Smart Packing v3**: Pure rule-based `generatePackingList` with Indian hill station rules, foreign destination rules, custom trip type templates, multi-destination deduplication with `Auto · <City>` labels, and silent weather-pending updates.
-- **Budget & Filters**: Added INR-only `Intl.NumberFormat("en-IN")` formatting, 80%/100% budget alerts, and combined search, multi-category, date range, amount range, and sort filters.
-- **Storage v3 & Cleanup**: Migrated schema v2 to v3 idempotently, added editable trip types and expense categories, removed haptics and backup/restore packages, and expanded Jest test coverage.
+- Initial v3 dark-only rebuild with schema v3 migration, INR-only budget tracking, and OpenWeatherMap integration.

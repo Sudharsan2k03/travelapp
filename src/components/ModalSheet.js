@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,14 +15,40 @@ import { useTheme } from '../theme';
 
 export function ModalSheet({ visible, onClose, title, children }) {
   const { colors, typography, spacing, radius } = useTheme();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e?.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        style={styles.wrapper}
+        style={[
+          styles.wrapper,
+          Platform.OS === 'android' && keyboardHeight > 0
+            ? { paddingBottom: keyboardHeight }
+            : null,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} />
+        <Pressable
+          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+          onPress={onClose}
+        />
         <View
           style={[
             styles.sheet,
@@ -35,10 +62,18 @@ export function ModalSheet({ visible, onClose, title, children }) {
           ]}
         >
           <View style={[styles.header, { marginBottom: spacing.md }]}>
-            <Text style={[typography.sectionHeader, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+            <Text
+              style={[typography.sectionHeader, { color: colors.text, flex: 1 }]}
+              numberOfLines={1}
+            >
               {title}
             </Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close modal">
+            <Pressable
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityLabel="Close modal"
+              style={styles.closeBtn}
+            >
               <Ionicons name="close" size={24} color={colors.textMuted} />
             </Pressable>
           </View>
@@ -67,5 +102,11 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  closeBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

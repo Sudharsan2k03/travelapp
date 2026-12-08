@@ -33,12 +33,17 @@ export async function fetchWithTimeout(url) {
 
 /**
  * Aggregates OpenWeatherMap 3-hour forecast entries into daily summaries.
+ * Computes min/max/avg temp, most common description, average humidity,
+ * average wind speed, and maximum rain probability.
+ *
  * @param {Array} list
  * @returns {Array<{
  *   date: string,
  *   minTemp: number,
  *   maxTemp: number,
  *   avgTemp: number,
+ *   humidity: number,
+ *   windSpeed: number,
  *   rainProb: number,
  *   condition: string,
  *   description: string,
@@ -69,25 +74,61 @@ export function aggregateDailyForecast(list = []) {
     const maxs = entries
       .map((e) => e.main?.temp_max ?? e.main?.temp)
       .filter((t) => typeof t === 'number');
+    const humidities = entries
+      .map((e) => e.main?.humidity)
+      .filter((h) => typeof h === 'number');
+    const winds = entries
+      .map((e) => e.wind?.speed)
+      .filter((w) => typeof w === 'number');
     const pops = entries.map((e) => (typeof e.pop === 'number' ? e.pop * 100 : 0));
 
     const minTemp = mins.length ? Math.min(...mins) : 0;
     const maxTemp = maxs.length ? Math.max(...maxs) : 0;
     const avgTemp = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : 0;
+    const humidity = humidities.length
+      ? Math.round(humidities.reduce((a, b) => a + b, 0) / humidities.length)
+      : 0;
+    const windSpeed = winds.length
+      ? Math.round((winds.reduce((a, b) => a + b, 0) / winds.length) * 10) / 10
+      : 0;
     const rainProb = pops.length ? Math.round(Math.max(...pops)) : 0;
 
+    // Find most common description and its representative condition/icon
+    const descCounts = new Map();
+    const descSample = new Map();
+    for (const e of entries) {
+      const w = e?.weather?.[0];
+      if (!w) continue;
+      const d = (w.description || w.main || 'Clear').trim();
+      descCounts.set(d, (descCounts.get(d) || 0) + 1);
+      if (!descSample.has(d)) {
+        descSample.set(d, w);
+      }
+    }
+
+    let topDesc = 'Clear';
+    let topCount = -1;
+    for (const [d, count] of descCounts.entries()) {
+      if (count > topCount) {
+        topCount = count;
+        topDesc = d;
+      }
+    }
+
     const midEntry = entries[Math.floor(entries.length / 2)] || entries[0];
-    const weatherObj = midEntry?.weather?.[0] || {};
+    const repWeather = descSample.get(topDesc) || midEntry?.weather?.[0] || {};
 
     daily.push({
       date,
       minTemp: Math.round(minTemp * 10) / 10,
       maxTemp: Math.round(maxTemp * 10) / 10,
       avgTemp: Math.round(avgTemp * 10) / 10,
+      humidity,
+      windSpeed,
       rainProb,
-      condition: weatherObj.main || 'Clear',
-      description: weatherObj.description || '',
-      icon: weatherObj.icon || '01d',
+      condition: repWeather.main || 'Clear',
+      description: topDesc,
+      icon: repWeather.icon || '01d',
     });
   }
 

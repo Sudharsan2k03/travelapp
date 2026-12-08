@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { generatePackingList, mergeRegeneratedItems } from '../services/packingGenerator';
+import { generatePackingList, reconcilePackingItems } from '../services/packingGenerator';
 import { aggregateDailyForecast } from '../services/weather';
 import {
   loadAppState,
@@ -65,7 +65,6 @@ describe('packingGenerator', () => {
   });
 
   test('applies weather rules strictly above/below thresholds', () => {
-    // At exact boundary: 30, 15, 40 -> should NOT trigger weather extras
     const boundary = generatePackingList({
       tripType: 'other',
       days: 2,
@@ -76,7 +75,6 @@ describe('packingGenerator', () => {
     expect(boundary).not.toContain('Jacket');
     expect(boundary).not.toContain('Umbrella or raincoat');
 
-    // Past thresholds: 31, 14, 41 -> triggers all weather rules
     const triggered = generatePackingList({
       tripType: 'other',
       days: 2,
@@ -101,7 +99,7 @@ describe('packingGenerator', () => {
       destinations: [{ id: 'd1', name: 'Ooty', country: 'IN' }],
     }).map((i) => i.text);
     expect(ootyIN).toContain('Warm layers');
-    expect(ootyIN).toContain('Closed shoes note');
+    expect(ootyIN).toContain('Closed shoes');
 
     const ootyForeign = generatePackingList({
       tripType: 'other',
@@ -125,47 +123,30 @@ describe('packingGenerator', () => {
     expect(items).toContain('Power adapter');
   });
 
-  test('merges multi-destination rules without duplicates and handles weather-pending', () => {
-    // Weather pending initially
-    const initial = generatePackingList({
-      tripType: 'other',
-      days: 3,
-      destinations: [
-        { id: 'd1', name: 'Ooty', country: 'IN' },
-        { id: 'd2', name: 'Bangkok', country: 'TH' },
-      ],
-      forecasts: {},
-    });
-    expect(initial.map((i) => i.text)).toContain('Warm layers');
-    expect(initial.map((i) => i.text)).toContain('Power adapter');
-
-    // Simulate user checking an item and adding a manual item
-    const userList = [
-      { ...initial[0], checked: true },
-      ...initial.slice(1),
-      { id: 'm1', text: 'Camera', category: 'Electronics', checked: true, source: 'manual' },
+  test('reconcilePackingItems keeps manual & checked auto items, removes unchecked stale auto items', () => {
+    const existing = [
+      { id: '1', text: 'Passport or ID', category: 'Documents', checked: true, source: 'auto' },
+      { id: '2', text: 'Swimwear', category: 'Clothing', checked: true, source: 'auto' },
+      { id: '3', text: 'Flip-flops', category: 'Clothing', checked: false, source: 'auto' },
+      { id: '4', text: 'Camera', category: 'Electronics', checked: false, source: 'manual' },
     ];
 
-    // Weather arrives later
-    const withWeather = generatePackingList({
+    // Trip changed from beach to other + weather rain
+    const generated = generatePackingList({
       tripType: 'other',
-      days: 3,
-      destinations: [
-        { id: 'd1', name: 'Ooty', country: 'IN' },
-        { id: 'd2', name: 'Bangkok', country: 'TH' },
-      ],
-      forecasts: {
-        d2: { daily: [{ minTemp: 25, maxTemp: 34, rainProb: 60 }] },
-      },
+      days: 2,
+      destinations: [{ id: 'd1', name: 'Munnar', country: 'IN' }],
+      forecasts: { d1: { daily: [{ minTemp: 16, maxTemp: 24, rainProb: 60 }] } },
     });
 
-    const merged = mergeRegeneratedItems(userList, withWeather);
-    expect(merged.find((i) => i.text === initial[0].text).checked).toBe(true);
-    expect(merged.find((i) => i.text === 'Camera')).toBeDefined();
-    expect(merged.map((i) => i.text)).toContain('Umbrella or raincoat');
-    // No duplicate texts
-    const lowerTexts = merged.map((i) => i.text.toLowerCase());
-    expect(new Set(lowerTexts).size).toBe(lowerTexts.length);
+    const reconciled = reconcilePackingItems(existing, generated);
+    const texts = reconciled.map((i) => i.text);
+
+    expect(reconciled.find((i) => i.text === 'Passport or ID').checked).toBe(true);
+    expect(texts).toContain('Swimwear'); // checked auto item kept even though no longer generated
+    expect(texts).not.toContain('Flip-flops'); // unchecked stale auto item removed
+    expect(texts).toContain('Camera'); // manual item kept
+    expect(texts).toContain('Umbrella or raincoat'); // newly added weather item
   });
 });
 
@@ -229,20 +210,30 @@ describe('budget calculations and filters', () => {
 });
 
 describe('weather daily aggregation', () => {
-  test('aggregates 3-hour entries into daily min, max, avg, and rainProb', () => {
+  test('aggregates 3-hour entries into daily min, max, humidity avg, wind avg, most common description, and max rainProb', () => {
     const list = [
       {
         dt: 1700000000,
         dt_txt: '2026-12-02 09:00:00',
-        main: { temp: 20, temp_min: 18, temp_max: 22 },
+        main: { temp: 20, temp_min: 18, temp_max: 22, humidity: 60 },
+        wind: { speed: 3 },
         pop: 0.2,
-        weather: [{ main: 'Clouds', description: 'scattered clouds', icon: '03d' }],
+        weather: [{ main: 'Clouds', description: 'overcast clouds', icon: '04d' }],
       },
       {
         dt: 1700010800,
-        dt_txt: '2026-12-02 15:00:00',
-        main: { temp: 28, temp_min: 26, temp_max: 30 },
+        dt_txt: '2026-12-02 12:00:00',
+        main: { temp: 24, temp_min: 22, temp_max: 26, humidity: 70 },
+        wind: { speed: 5 },
         pop: 0.55,
+        weather: [{ main: 'Clouds', description: 'overcast clouds', icon: '04d' }],
+      },
+      {
+        dt: 1700021600,
+        dt_txt: '2026-12-02 15:00:00',
+        main: { temp: 28, temp_min: 26, temp_max: 30, humidity: 80 },
+        wind: { speed: 4 },
+        pop: 0.1,
         weather: [{ main: 'Rain', description: 'light rain', icon: '10d' }],
       },
     ];
@@ -250,7 +241,9 @@ describe('weather daily aggregation', () => {
     expect(daily).toHaveLength(1);
     expect(daily[0].minTemp).toBe(18);
     expect(daily[0].maxTemp).toBe(30);
-    expect(daily[0].avgTemp).toBe(24);
+    expect(daily[0].humidity).toBe(70);
+    expect(daily[0].windSpeed).toBe(4);
+    expect(daily[0].description).toBe('overcast clouds');
     expect(daily[0].rainProb).toBe(55);
   });
 });
@@ -276,11 +269,11 @@ describe('storage migration v2 to v3 and corruption safety', () => {
     ];
 
     AsyncStorage.getItem
-      .mockResolvedValueOnce('2') // schema version
-      .mockResolvedValueOnce(JSON.stringify(v2Trips)) // trips
-      .mockResolvedValueOnce(JSON.stringify({ defaultTripType: 'beach', weatherUnits: 'imperial' })) // settings
-      .mockResolvedValueOnce(null) // tripTypes
-      .mockResolvedValueOnce(null); // expenseCategories
+      .mockResolvedValueOnce('2')
+      .mockResolvedValueOnce(JSON.stringify(v2Trips))
+      .mockResolvedValueOnce(JSON.stringify({ defaultTripType: 'beach', weatherUnits: 'imperial' }))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
 
     const first = await migrateToV3IfNeeded();
     expect(first.migrated).toBe(true);
@@ -297,7 +290,6 @@ describe('storage migration v2 to v3 and corruption safety', () => {
       String(SCHEMA_VERSION)
     );
 
-    // Second run: already at v3, does nothing
     jest.clearAllMocks();
     AsyncStorage.getItem.mockResolvedValueOnce('3');
     const second = await migrateToV3IfNeeded();
@@ -307,8 +299,8 @@ describe('storage migration v2 to v3 and corruption safety', () => {
 
   test('falls back safely when stored JSON is corrupted', async () => {
     AsyncStorage.getItem
-      .mockResolvedValueOnce('2') // schema version
-      .mockResolvedValueOnce('{bad-json') // corrupted trips
+      .mockResolvedValueOnce('2')
+      .mockResolvedValueOnce('{bad-json')
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null);

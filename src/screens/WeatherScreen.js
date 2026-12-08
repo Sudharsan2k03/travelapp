@@ -17,19 +17,15 @@ import { EmptyState } from '../components/EmptyState';
 import { PrimaryButton } from '../components/Button';
 import { CitySearchBox } from '../components/CitySearchBox';
 import { WeatherForecastView } from '../components/WeatherForecastView';
-import { generatePackingList } from '../services/packingGenerator';
-import { getTripDays } from '../utils/format';
 
 export function WeatherScreen({ navigation, tripId: propTripId }) {
   const isEmbedded = Boolean(propTripId);
   const { colors, typography, spacing } = useTheme();
-  const { trips, tripTypes, settings } = useTrips();
+  const { trips, settings } = useTrips();
   const units = settings.weatherUnits || 'metric';
 
-  // Standalone city search state
   const [searchedCity, setSearchedCity] = useState(null);
 
-  // Embedded trip destination state
   const trip = trips.find((t) => t.id === propTripId);
   const destinations = useMemo(
     () => [...(trip?.destinations || [])].sort((a, b) => a.order - b.order),
@@ -40,7 +36,7 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
   useEffect(() => {
     if (destinations.length > 0 && !destinations.some((d) => d.id === selectedDestId)) {
       setSelectedDestId(destinations[0].id);
-    } else if (destinations.length === 0) {
+    } else if (destinations.length === 0 && selectedDestId !== null) {
       setSelectedDestId(null);
     }
   }, [destinations, selectedDestId]);
@@ -50,23 +46,6 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
     : searchedCity;
 
   const { data, loading, refreshing, refresh } = useWeather(activeTarget);
-
-  const packingNote = useMemo(() => {
-    if (!isEmbedded || !data?.daily?.length || !trip) return null;
-    const typeObj = tripTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
-    const days = getTripDays(trip.startDate, trip.endDate);
-    const items = generatePackingList({
-      tripType: typeObj,
-      days,
-      destinations: activeTarget ? [activeTarget] : [],
-      forecasts: activeTarget ? { [activeTarget.id || activeTarget.name]: data } : {},
-    });
-    const destItems = items.filter((i) => i.sourceLabel);
-    if (destItems.length === 0) {
-      return 'Mild weather expected — standard packing items should be plenty.';
-    }
-    return `What to pack: ${destItems.map((i) => i.text).join(', ')}.`;
-  }, [isEmbedded, data, trip, tripTypes, activeTarget]);
 
   if (isEmbedded && !trip) return null;
 
@@ -86,7 +65,11 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm }}
+          contentContainerStyle={{
+            paddingHorizontal: spacing.lg,
+            paddingVertical: spacing.sm,
+            gap: spacing.sm,
+          }}
           style={{ maxHeight: 56 }}
         >
           {destinations.map((dest) => (
@@ -101,7 +84,7 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
       ) : null}
 
       <ScrollView
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 32, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: 16, flexGrow: 1 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />
         }
@@ -109,16 +92,16 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
         {!activeTarget ? (
           <EmptyState
             icon="partly-sunny-outline"
-            title={isEmbedded ? 'No destinations added' : 'Search a city'}
+            title={isEmbedded ? 'No destinations added' : 'Check city weather'}
             subtitle={
               isEmbedded
-                ? 'Add a destination in the Destinations tab to view its weather.'
-                : 'Search any city above to check current conditions, 5-day forecast, and start a trip.'
+                ? 'Add a destination in Destinations to view its weather.'
+                : 'Search a city to check weather and start a trip.'
             }
           />
         ) : (
           <View>
-            <View style={[styles.headerRow, { marginBottom: spacing.md }]}>
+            <View style={[styles.headerRow, { marginBottom: spacing.sm }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[typography.sectionHeader, { color: colors.text }]} numberOfLines={1}>
                   {activeTarget.name}
@@ -131,7 +114,11 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
                   onPress={() =>
                     navigation.navigate('TripForm', { initialDestination: activeTarget })
                   }
-                  style={{ minHeight: 40, paddingVertical: spacing.xs, paddingHorizontal: spacing.md }}
+                  style={{
+                    minHeight: 44,
+                    paddingVertical: spacing.xs,
+                    paddingHorizontal: spacing.md,
+                  }}
                 />
               ) : null}
             </View>
@@ -145,17 +132,7 @@ export function WeatherScreen({ navigation, tripId: propTripId }) {
                 <Text style={[typography.body, { color: colors.warning }]}>{data.error}</Text>
               </Card>
             ) : (
-              <>
-                <WeatherForecastView data={data} units={units} />
-                {packingNote ? (
-                  <Card alt style={{ marginTop: spacing.md }}>
-                    <Text style={[typography.captionBold, { color: colors.primary, marginBottom: 4 }]}>
-                      What to pack
-                    </Text>
-                    <Text style={[typography.body, { color: colors.text }]}>{packingNote}</Text>
-                  </Card>
-                ) : null}
-              </>
+              <WeatherForecastView data={data} units={units} />
             )}
           </View>
         )}

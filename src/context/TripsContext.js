@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Alert, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { Alert, LayoutAnimation } from 'react-native';
 import {
   clearAllData,
   DEFAULT_SETTINGS,
@@ -9,16 +9,12 @@ import {
   saveTrips,
   saveTripTypes,
 } from '../services/storage';
-import { generatePackingList, mergeRegeneratedItems } from '../services/packingGenerator';
+import { generatePackingList, reconcilePackingItems } from '../services/packingGenerator';
 import { fetchWeatherForLocation } from '../services/weather';
 import { BUILTIN_TRIP_TYPES } from '../constants/tripTypes';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../constants/categories';
 import { generateId } from '../utils/ids';
 import { getTripDays, getTripStatus } from '../utils/format';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const TripsContext = createContext(null);
 
@@ -36,7 +32,9 @@ export function sortTrips(trips = []) {
 
 async function fetchForecastsMap(destinations = []) {
   const forecasts = {};
-  const valid = destinations.filter((d) => d.lat !== null && d.lat !== undefined && d.lon !== null && d.lon !== undefined);
+  const valid = destinations.filter(
+    (d) => d.lat !== null && d.lat !== undefined && d.lon !== null && d.lon !== undefined
+  );
   await Promise.all(
     valid.map(async (dest) => {
       try {
@@ -55,6 +53,8 @@ async function fetchForecastsMap(destinations = []) {
 export function TripsProvider({ children }) {
   const [trips, setTrips] = useState([]);
   const [tripTypes, setTripTypes] = useState(BUILTIN_TRIP_TYPES);
+  const tripTypesRef = React.useRef(tripTypes);
+  tripTypesRef.current = tripTypes;
   const [expenseCategories, setExpenseCategories] = useState(DEFAULT_EXPENSE_CATEGORIES);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -72,6 +72,49 @@ export function TripsProvider({ children }) {
     return sorted;
   }, []);
 
+  const mutateTrip = useCallback(async (tripId, mutator) => {
+    let updated = [];
+    setTrips((prev) => {
+      updated = sortTrips(
+        prev.map((t) =>
+          t.id === tripId ? { ...mutator(t), updatedAt: new Date().toISOString() } : t
+        )
+      );
+      return updated;
+    });
+    try {
+      await saveTrips(updated);
+    } catch {
+      Alert.alert('Save Error', 'Could not save your changes.');
+    }
+  }, []);
+
+  const syncTripWeatherPacking = useCallback(
+    async (trip, loadedTypes = tripTypesRef.current) => {
+      if (!trip?.destinations?.length) return;
+      const forecasts = await fetchForecastsMap(trip.destinations);
+      if (Object.keys(forecasts).length === 0) return;
+
+      const typeObj =
+        loadedTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
+      const days = getTripDays(trip.startDate, trip.endDate);
+      const generated = generatePackingList({
+        tripType: typeObj,
+        days,
+        destinations: trip.destinations,
+        forecasts,
+      });
+      const reconciled = reconcilePackingItems(trip.packingItems, generated);
+      if (reconciled.length !== trip.packingItems.length) {
+        await mutateTrip(trip.id, (t) => ({
+          ...t,
+          packingItems: reconcilePackingItems(t.packingItems, generated),
+        }));
+      }
+    },
+    [mutateTrip]
+  );
+
   const syncWeatherPackingForTrips = useCallback(
     async (loadedTrips, loadedTypes) => {
       const activeTrips = loadedTrips.filter((t) => {
@@ -79,40 +122,9 @@ export function TripsProvider({ children }) {
         return s !== 'completed' && t.destinations?.length > 0;
       });
       if (activeTrips.length === 0) return;
-
-      let changed = false;
-      const updatedMap = new Map();
-
-      await Promise.all(
-        activeTrips.map(async (trip) => {
-          const forecasts = await fetchForecastsMap(trip.destinations);
-          if (Object.keys(forecasts).length === 0) return;
-          const typeObj =
-            loadedTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
-          const days = getTripDays(trip.startDate, trip.endDate);
-          const generated = generatePackingList({
-            tripType: typeObj,
-            days,
-            destinations: trip.destinations,
-            forecasts,
-          });
-          const merged = mergeRegeneratedItems(trip.packingItems, generated);
-          if (merged.length !== trip.packingItems.length) {
-            changed = true;
-            updatedMap.set(trip.id, { ...trip, packingItems: merged });
-          }
-        })
-      );
-
-      if (changed) {
-        setTrips((prev) => {
-          const next = sortTrips(prev.map((t) => updatedMap.get(t.id) || t));
-          saveTrips(next).catch(() => {});
-          return next;
-        });
-      }
+      await Promise.all(activeTrips.map((trip) => syncTripWeatherPacking(trip, loadedTypes)));
     },
-    []
+    [syncTripWeatherPacking]
   );
 
   const reload = useCallback(async () => {
@@ -127,7 +139,9 @@ export function TripsProvider({ children }) {
       setCorrupted(state.corrupted);
 
       if (sorted.length > 0) {
-        const nextUpcoming = sorted.find((t) => getTripStatus(t.startDate, t.endDate).status === 'upcoming');
+        const nextUpcoming = sorted.find(
+          (t) => getTripStatus(t.startDate, t.endDate).status === 'upcoming'
+        );
         setSelectedTripId((prev) =>
           sorted.some((t) => t.id === prev) ? prev : (nextUpcoming || sorted[0]).id
         );
@@ -135,7 +149,6 @@ export function TripsProvider({ children }) {
         setSelectedTripId(null);
       }
 
-      // Silently retry weather packing sync on app open
       syncWeatherPackingForTrips(sorted, state.tripTypes);
     } catch {
       Alert.alert('Storage Error', 'Unable to load saved trips.');
@@ -146,31 +159,19 @@ export function TripsProvider({ children }) {
 
   useEffect(() => {
     reload();
-  }, [reload]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const mutateTrip = useCallback(
-    async (tripId, mutator) => {
-      let updated = [];
-      setTrips((prev) => {
-        updated = sortTrips(
-          prev.map((t) =>
-            t.id === tripId ? { ...mutator(t), updatedAt: new Date().toISOString() } : t
-          )
-        );
-        return updated;
-      });
-      try {
-        await saveTrips(updated);
-      } catch {
-        Alert.alert('Save Error', 'Could not save your changes.');
-      }
-    },
-    []
-  );
-
-  // Trip actions
   const addTrip = useCallback(
-    async ({ name, tripTypeId, tripTypeName, startDate, endDate, budget = null, initialDestination = null }) => {
+    async ({
+      name,
+      tripTypeId,
+      tripTypeName,
+      startDate,
+      endDate,
+      budget = null,
+      initialDestination = null,
+    }) => {
       const now = new Date().toISOString();
       const days = getTripDays(startDate, endDate);
       const resolvedType =
@@ -224,33 +225,48 @@ export function TripsProvider({ children }) {
       await persistTrips([newTrip, ...trips]);
       setSelectedTripId(newTrip.id);
 
-      // Silently fetch forecast for initial destination if available
       if (destinations.length > 0) {
-        fetchForecastsMap(destinations).then((forecasts) => {
-          if (Object.keys(forecasts).length === 0) return;
-          const weatherGenerated = generatePackingList({
-            tripType: resolvedType,
-            days,
-            destinations,
-            forecasts,
-          });
-          mutateTrip(newTrip.id, (t) => ({
-            ...t,
-            packingItems: mergeRegeneratedItems(t.packingItems, weatherGenerated),
-          }));
-        });
+        syncTripWeatherPacking(newTrip, tripTypes);
       }
 
       return newTrip;
     },
-    [trips, tripTypes, persistTrips, mutateTrip]
+    [trips, tripTypes, persistTrips, syncTripWeatherPacking]
   );
 
   const updateTrip = useCallback(
     async (tripId, updates) => {
-      await mutateTrip(tripId, (t) => ({ ...t, ...updates }));
+      const existing = trips.find((t) => t.id === tripId);
+      if (!existing) return;
+
+      const merged = { ...existing, ...updates };
+      const datesChanged =
+        updates.startDate !== undefined && updates.startDate !== existing.startDate ||
+        updates.endDate !== undefined && updates.endDate !== existing.endDate;
+      const typeChanged =
+        updates.tripTypeName !== undefined && updates.tripTypeName !== existing.tripTypeName;
+
+      if (datesChanged || typeChanged) {
+        const typeObj =
+          tripTypes.find((tt) => tt.name === merged.tripTypeName) || merged.tripTypeName;
+        const days = getTripDays(merged.startDate, merged.endDate);
+        const generated = generatePackingList({
+          tripType: typeObj,
+          days,
+          destinations: merged.destinations,
+          forecasts: {},
+        });
+        await mutateTrip(tripId, (t) => ({
+          ...t,
+          ...updates,
+          packingItems: reconcilePackingItems(t.packingItems, generated),
+        }));
+        syncTripWeatherPacking({ ...merged, packingItems: reconcilePackingItems(merged.packingItems, generated) }, tripTypes);
+      } else {
+        await mutateTrip(tripId, (t) => ({ ...t, ...updates }));
+      }
     },
-    [mutateTrip]
+    [trips, tripTypes, mutateTrip, syncTripWeatherPacking]
   );
 
   const deleteTrip = useCallback(
@@ -290,7 +306,6 @@ export function TripsProvider({ children }) {
     [trips, persistTrips]
   );
 
-  // Packing actions
   const addPackItem = useCallback(
     async (tripId, { text, category = 'Misc' }) => {
       const item = {
@@ -340,29 +355,6 @@ export function TripsProvider({ children }) {
     [mutateTrip]
   );
 
-  const regeneratePacking = useCallback(
-    async (tripId) => {
-      const trip = trips.find((t) => t.id === tripId);
-      if (!trip) return;
-      const days = getTripDays(trip.startDate, trip.endDate);
-      const typeObj =
-        tripTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
-      const forecasts = await fetchForecastsMap(trip.destinations);
-      const generated = generatePackingList({
-        tripType: typeObj,
-        days,
-        destinations: trip.destinations,
-        forecasts,
-      });
-      await mutateTrip(tripId, (t) => ({
-        ...t,
-        packingItems: mergeRegeneratedItems(t.packingItems, generated),
-      }));
-    },
-    [trips, tripTypes, mutateTrip]
-  );
-
-  // Expense actions
   const addExpense = useCallback(
     async (tripId, { title, amount, category = 'Other', date, note = '' }) => {
       const expense = {
@@ -401,7 +393,6 @@ export function TripsProvider({ children }) {
     [mutateTrip]
   );
 
-  // Destination actions
   const addDestination = useCallback(
     async (tripId, dest) => {
       const trip = trips.find((t) => t.id === tripId);
@@ -441,29 +432,14 @@ export function TripsProvider({ children }) {
       await mutateTrip(tripId, (t) => ({
         ...t,
         destinations: [...t.destinations, newDest],
-        packingItems: mergeRegeneratedItems(t.packingItems, generated),
+        packingItems: reconcilePackingItems(t.packingItems, generated),
       }));
 
-      // Silently fetch forecast for new destination and add weather items
-      if (newDest.lat !== null && newDest.lon !== null) {
-        fetchForecastsMap([newDest]).then((forecasts) => {
-          if (Object.keys(forecasts).length === 0) return;
-          const weatherGenerated = generatePackingList({
-            tripType: typeObj,
-            days,
-            destinations: nextDests,
-            forecasts,
-          });
-          mutateTrip(tripId, (t) => ({
-            ...t,
-            packingItems: mergeRegeneratedItems(t.packingItems, weatherGenerated),
-          }));
-        });
-      }
+      syncTripWeatherPacking({ ...trip, destinations: nextDests }, tripTypes);
 
       return { added: true, destination: newDest };
     },
-    [trips, tripTypes, mutateTrip]
+    [trips, tripTypes, mutateTrip, syncTripWeatherPacking]
   );
 
   const updateDestination = useCallback(
@@ -478,14 +454,32 @@ export function TripsProvider({ children }) {
 
   const deleteDestination = useCallback(
     async (tripId, destId) => {
+      const trip = trips.find((t) => t.id === tripId);
+      if (!trip) return;
+
+      const nextDests = trip.destinations
+        .filter((d) => d.id !== destId)
+        .map((d, idx) => ({ ...d, order: idx }));
+      const days = getTripDays(trip.startDate, trip.endDate);
+      const typeObj =
+        tripTypes.find((tt) => tt.name === trip.tripTypeName) || trip.tripTypeName;
+
+      const generated = generatePackingList({
+        tripType: typeObj,
+        days,
+        destinations: nextDests,
+        forecasts: {},
+      });
+
       await mutateTrip(tripId, (t) => ({
         ...t,
-        destinations: t.destinations
-          .filter((d) => d.id !== destId)
-          .map((d, idx) => ({ ...d, order: idx })),
+        destinations: nextDests,
+        packingItems: reconcilePackingItems(t.packingItems, generated),
       }));
+
+      syncTripWeatherPacking({ ...trip, destinations: nextDests }, tripTypes);
     },
-    [mutateTrip]
+    [trips, tripTypes, mutateTrip, syncTripWeatherPacking]
   );
 
   const reorderDestinations = useCallback(
@@ -505,7 +499,6 @@ export function TripsProvider({ children }) {
     [mutateTrip]
   );
 
-  // Trip Types management
   const addTripType = useCallback(
     async ({ name, packingTemplate = [] }) => {
       const trimmed = name.trim();
@@ -525,6 +518,7 @@ export function TripsProvider({ children }) {
 
   const updateTripType = useCallback(
     async (typeId, updates) => {
+      const prevType = tripTypes.find((t) => t.id === typeId);
       const next = tripTypes.map((t) =>
         t.id === typeId
           ? {
@@ -540,8 +534,27 @@ export function TripsProvider({ children }) {
       );
       setTripTypes(next);
       await saveTripTypes(next);
+
+      const updatedType = next.find((t) => t.id === typeId);
+      if (prevType && updatedType) {
+        const affected = trips.filter((t) => t.tripTypeName === prevType.name);
+        for (const trip of affected) {
+          const days = getTripDays(trip.startDate, trip.endDate);
+          const generated = generatePackingList({
+            tripType: updatedType,
+            days,
+            destinations: trip.destinations,
+            forecasts: {},
+          });
+          await mutateTrip(trip.id, (t) => ({
+            ...t,
+            tripTypeName: updatedType.name,
+            packingItems: reconcilePackingItems(t.packingItems, generated),
+          }));
+        }
+      }
     },
-    [tripTypes]
+    [tripTypes, trips, mutateTrip]
   );
 
   const deleteTripType = useCallback(
@@ -580,7 +593,6 @@ export function TripsProvider({ children }) {
     await saveTripTypes(next);
   }, [tripTypes]);
 
-  // Expense Categories management
   const addExpenseCategory = useCallback(
     async (name) => {
       const trimmed = (name || '').trim();
@@ -610,7 +622,6 @@ export function TripsProvider({ children }) {
       setExpenseCategories(nextCats);
       await saveExpenseCategories(nextCats);
 
-      // Update existing expenses across all trips to keep them aligned
       const updatedTrips = trips.map((trip) => ({
         ...trip,
         expenses: (trip.expenses || []).map((e) =>
@@ -630,7 +641,6 @@ export function TripsProvider({ children }) {
       setExpenseCategories(nextCats);
       await saveExpenseCategories(nextCats);
 
-      // Move all expenses in the deleted category to 'Other'
       const updatedTrips = trips.map((trip) => ({
         ...trip,
         expenses: (trip.expenses || []).map((e) =>
@@ -643,7 +653,6 @@ export function TripsProvider({ children }) {
     [expenseCategories, trips, persistTrips]
   );
 
-  // Settings & Reset
   const updateSettings = useCallback(
     async (updates) => {
       const next = { ...settings, ...updates, currency: 'INR' };
@@ -688,6 +697,7 @@ export function TripsProvider({ children }) {
       selectedTripId,
       setSelectedTripId,
       reload,
+      syncTripWeatherPacking,
       addTrip,
       updateTrip,
       deleteTrip,
@@ -699,7 +709,6 @@ export function TripsProvider({ children }) {
       updatePackItem,
       deletePackItem,
       togglePackItem,
-      regeneratePacking,
       addDestination,
       updateDestination,
       deleteDestination,
@@ -723,6 +732,7 @@ export function TripsProvider({ children }) {
       corrupted,
       selectedTripId,
       reload,
+      syncTripWeatherPacking,
       addTrip,
       updateTrip,
       deleteTrip,
@@ -734,7 +744,6 @@ export function TripsProvider({ children }) {
       updatePackItem,
       deletePackItem,
       togglePackItem,
-      regeneratePacking,
       addDestination,
       updateDestination,
       deleteDestination,

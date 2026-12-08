@@ -8,7 +8,7 @@ import { ModalSheet } from './ModalSheet';
 import { Input } from './Input';
 import { PrimaryButton, SecondaryButton } from './Button';
 
-export function ManageTripTypesModal({ visible, onClose }) {
+export function ManageTripTypesModal({ visible, onClose, initialMode = 'list', initialType = null }) {
   const { colors, typography, spacing, radius } = useTheme();
   const {
     tripTypes,
@@ -18,11 +18,13 @@ export function ManageTripTypesModal({ visible, onClose }) {
     restoreDefaultTripTypes,
   } = useTrips();
 
-  const [editing, setEditing] = useState(null);
-  const [name, setName] = useState('');
-  const [rulesText, setRulesText] = useState('');
+  const [editing, setEditing] = useState(initialType);
+  const [name, setName] = useState(initialType?.name || '');
+  const [rulesText, setRulesText] = useState(
+    initialType?.packingTemplate?.join('\n') || ''
+  );
   const [error, setError] = useState('');
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(initialMode !== 'list');
 
   const openAdd = () => {
     setEditing(null);
@@ -35,7 +37,7 @@ export function ManageTripTypesModal({ visible, onClose }) {
   const openEdit = (type) => {
     setEditing(type);
     setName(type.name);
-    setRulesText((type.packingTemplate || []).join(', '));
+    setRulesText((type.packingTemplate || []).join('\n'));
     setError('');
     setFormOpen(true);
   };
@@ -47,7 +49,7 @@ export function ManageTripTypesModal({ visible, onClose }) {
       return;
     }
     const items = rulesText
-      .split(',')
+      .split(/[\n,]/)
       .map((s) => s.trim())
       .filter(Boolean);
 
@@ -57,6 +59,9 @@ export function ManageTripTypesModal({ visible, onClose }) {
       await addTripType({ name: trimmed, packingTemplate: items });
     }
     setFormOpen(false);
+    if (initialMode !== 'list') {
+      onClose();
+    }
   };
 
   const handleDelete = (type) => {
@@ -72,7 +77,11 @@ export function ManageTripTypesModal({ visible, onClose }) {
   };
 
   return (
-    <ModalSheet visible={visible} onClose={onClose} title={formOpen ? (editing ? 'Edit Trip Type' : 'New Trip Type') : 'Manage Trip Types'}>
+    <ModalSheet
+      visible={visible}
+      onClose={onClose}
+      title={formOpen ? (editing ? 'Edit Trip Type' : 'New Trip Type') : 'Manage Trip Types'}
+    >
       {formOpen ? (
         <View>
           <Input
@@ -86,14 +95,25 @@ export function ManageTripTypesModal({ visible, onClose }) {
             error={error}
           />
           <Input
-            label="Packing Rules (comma-separated items)"
+            label="Packing Items (one per line or comma-separated)"
             value={rulesText}
             onChangeText={setRulesText}
-            placeholder="e.g. Sunglasses, Car charger, Snacks"
+            placeholder={'Sunglasses\nCar charger\nSnacks'}
             multiline
+            style={{ minHeight: 96, textAlignVertical: 'top' }}
           />
           <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
-            <SecondaryButton title="Cancel" onPress={() => setFormOpen(false)} style={{ flex: 1 }} />
+            <SecondaryButton
+              title="Cancel"
+              onPress={() => {
+                if (initialMode !== 'list') {
+                  onClose();
+                } else {
+                  setFormOpen(false);
+                }
+              }}
+              style={{ flex: 1 }}
+            />
             <PrimaryButton title="Save" onPress={handleSave} style={{ flex: 1 }} />
           </View>
         </View>
@@ -134,11 +154,11 @@ export function ManageTripTypesModal({ visible, onClose }) {
                       : 'No extra packing items'}
                   </Text>
                 </View>
-                <Pressable onPress={() => openEdit(type)} hitSlop={8} style={{ padding: 6 }}>
+                <Pressable onPress={() => openEdit(type)} hitSlop={8} style={styles.iconBtn}>
                   <Ionicons name="create-outline" size={18} color={colors.primary} />
                 </Pressable>
                 {!isOther ? (
-                  <Pressable onPress={() => handleDelete(type)} hitSlop={8} style={{ padding: 6 }}>
+                  <Pressable onPress={() => handleDelete(type)} hitSlop={8} style={styles.iconBtn}>
                     <Ionicons name="trash-outline" size={18} color={colors.danger} />
                   </Pressable>
                 ) : null}
@@ -168,5 +188,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
+    minHeight: 48,
+  },
+  iconBtn: {
+    minWidth: 36,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

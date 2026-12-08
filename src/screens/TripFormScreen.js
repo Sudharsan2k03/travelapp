@@ -26,7 +26,7 @@ export function TripFormScreen({ navigation, route }) {
     tripTypes[0];
 
   const [name, setName] = useState(
-    existing?.name || (initialDestination ? `${initialDestination.name} Trip` : '')
+    existing?.name || (initialDestination ? initialDestination.name : '')
   );
   const [selectedTypeId, setSelectedTypeId] = useState(initialType?.id || '');
   const [startDate, setStartDate] = useState(
@@ -104,7 +104,7 @@ export function TripFormScreen({ navigation, route }) {
             setName(t);
             setErrors((prev) => ({ ...prev, name: undefined }));
           }}
-          placeholder="e.g. Ooty Weekend"
+          placeholder="e.g. Ooty"
           error={errors.name}
         />
 

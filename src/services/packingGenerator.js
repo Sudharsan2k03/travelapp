@@ -37,7 +37,7 @@ const ITEM_CATEGORY_MAP = {
   'jacket': 'Clothing',
   'sweater': 'Clothing',
   'warm layers': 'Clothing',
-  'closed shoes note': 'Clothing',
+  'closed shoes': 'Clothing',
   'second pair of shoes': 'Clothing',
   'sunglasses': 'Misc',
   'water bottle': 'Misc',
@@ -79,8 +79,7 @@ function resolveTripTypeTemplate(tripType) {
 
 /**
  * Pure rule-based smart packing list generator.
- * Combines base items, trip type rules, length rules, hill station rules,
- * foreign destination rules, and OpenWeatherMap forecast rules across all destinations.
+ * Always evaluates weather thresholds in Celsius internally.
  *
  * @param {{
  *   tripType?: string | { name?: string, builtinKey?: string, packingTemplate?: string[] },
@@ -118,7 +117,6 @@ export function generatePackingList({
     { text: 'Sleepwear', category: 'Clothing' },
   ];
 
-  // Trip type rules (built-in or custom packingTemplate)
   const templateItems = resolveTripTypeTemplate(tripType);
   for (const itemText of templateItems) {
     const trimmed = (itemText || '').trim();
@@ -127,7 +125,6 @@ export function generatePackingList({
     }
   }
 
-  // Length rules
   if (safeDays > 7) {
     rawItems.push({ text: 'Laundry bag', category: 'Misc' });
     rawItems.push({ text: 'Detergent', category: 'Toiletries' });
@@ -136,7 +133,6 @@ export function generatePackingList({
     rawItems.push({ text: 'Second pair of shoes', category: 'Clothing' });
   }
 
-  // Per-destination rules (hill station, foreign, and weather)
   const destList = Array.isArray(destinations) ? destinations : [];
   for (const dest of destList) {
     const destName = (dest?.name || '').trim();
@@ -146,7 +142,7 @@ export function generatePackingList({
     if (isIndianHillStation(destName, country)) {
       rawItems.push({ text: 'Jacket', category: 'Clothing', sourceLabel: label });
       rawItems.push({ text: 'Warm layers', category: 'Clothing', sourceLabel: label });
-      rawItems.push({ text: 'Closed shoes note', category: 'Clothing', sourceLabel: label });
+      rawItems.push({ text: 'Closed shoes', category: 'Clothing', sourceLabel: label });
     }
 
     if (country && country !== 'IN') {
@@ -185,7 +181,6 @@ export function generatePackingList({
     }
   }
 
-  // Deduplicate case-insensitively across all items
   const seen = new Set();
   const items = [];
   for (const item of rawItems) {
@@ -207,16 +202,47 @@ export function generatePackingList({
 }
 
 /**
- * Merges newly generated auto items into an existing packing list without
- * removing manual items or changing the checked state of existing items.
+ * Reconciles existing packing items with newly generated auto items:
+ * - Never deletes manual items.
+ * - Never deletes auto items the user checked.
+ * - Removes unchecked auto items that are no longer needed.
+ * - Adds missing auto items without changing checked state of existing items.
+ *
  * @param {Array} existingItems
  * @param {Array} generatedItems
  * @returns {Array}
  */
-export function mergeRegeneratedItems(existingItems = [], generatedItems = []) {
-  const existingKeys = new Set(existingItems.map((i) => i.text.trim().toLowerCase()));
+export function reconcilePackingItems(existingItems = [], generatedItems = []) {
+  const generatedByKey = new Map();
+  for (const item of generatedItems) {
+    generatedByKey.set(item.text.trim().toLowerCase(), item);
+  }
+
+  const kept = [];
+  const keptKeys = new Set();
+
+  for (const existing of existingItems) {
+    const key = (existing.text || '').trim().toLowerCase();
+    if (existing.source === 'manual' || existing.checked) {
+      kept.push(existing);
+      keptKeys.add(key);
+      continue;
+    }
+
+    // Unchecked auto item: keep only if still in generatedItems
+    if (generatedByKey.has(key)) {
+      const fresh = generatedByKey.get(key);
+      kept.push({
+        ...existing,
+        ...(fresh.sourceLabel ? { sourceLabel: fresh.sourceLabel } : {}),
+      });
+      keptKeys.add(key);
+    }
+  }
+
   const missingAuto = generatedItems.filter(
-    (item) => !existingKeys.has(item.text.trim().toLowerCase())
+    (item) => !keptKeys.has(item.text.trim().toLowerCase())
   );
-  return [...existingItems, ...missingAuto];
+
+  return [...kept, ...missingAuto];
 }

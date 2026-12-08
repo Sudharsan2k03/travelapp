@@ -1,43 +1,40 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { useTrips } from '../context/TripsContext';
-import { useWeather } from '../hooks/useWeather';
 import { Screen } from '../components/Screen';
 import { Card } from '../components/Card';
 import { Chip } from '../components/Chip';
 import { ProgressBar } from '../components/ProgressBar';
 import { DangerButton, SecondaryButton } from '../components/Button';
-import { mapWeatherIcon } from '../components/WeatherForecastView';
-import { PackingListScreen } from './PackingListScreen';
-import { WeatherScreen } from './WeatherScreen';
-import { BudgetScreen } from './BudgetScreen';
 import { DestinationsScreen } from './DestinationsScreen';
-import {
-  formatCurrency,
-  formatDateRange,
-  formatTemp,
-  getTripDays,
-  getTripStatus,
-} from '../utils/format';
+import { WeatherScreen } from './WeatherScreen';
+import { PackingListScreen } from './PackingListScreen';
+import { BudgetScreen } from './BudgetScreen';
+import { formatCurrency, formatDateRange, getTripDays, getTripStatus } from '../utils/format';
 
-const SECTIONS = ['Overview', 'Packing', 'Weather', 'Budget', 'Destinations'];
+const SECTIONS = ['Overview', 'Destinations', 'Weather', 'Packing', 'Budget'];
 
 export function TripDetailScreen({ navigation, route }) {
   const { tripId } = route.params;
   const { colors, typography, spacing } = useTheme();
-  const { trips, settings, deleteTrip } = useTrips();
+  const { trips, deleteTrip, syncTripWeatherPacking } = useTrips();
 
   const trip = trips.find((t) => t.id === tripId);
   const [activeSection, setActiveSection] = useState('Overview');
+
+  useEffect(() => {
+    if (trip) {
+      syncTripWeatherPacking(trip);
+    }
+    // Run when viewing the trip or when destination count changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip?.id, trip?.destinations?.length]);
 
   const sortedDestinations = useMemo(
     () => [...(trip?.destinations || [])].sort((a, b) => a.order - b.order),
     [trip?.destinations]
   );
-  const firstDest = sortedDestinations[0] || null;
-  const { data: firstWeather } = useWeather(firstDest);
 
   const summary = useMemo(() => {
     if (!trip) return null;
@@ -87,13 +84,24 @@ export function TripDetailScreen({ navigation, route }) {
     ]);
   };
 
+  const budgetColor =
+    summary.budgetPct >= 100
+      ? colors.danger
+      : summary.budgetPct >= 80
+      ? colors.warning
+      : colors.success;
+
   return (
     <Screen safe={false}>
       <View style={[styles.tabBar, { borderBottomColor: colors.border }]}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm }}
+          contentContainerStyle={{
+            paddingHorizontal: spacing.lg,
+            paddingVertical: spacing.sm,
+            gap: spacing.sm,
+          }}
         >
           {SECTIONS.map((sec) => (
             <Chip
@@ -128,51 +136,10 @@ export function TripDetailScreen({ navigation, route }) {
               </View>
             </Card>
 
-            {firstDest ? (
-              <Card style={{ marginBottom: spacing.md }}>
-                <Text style={[typography.captionBold, { color: colors.textMuted, marginBottom: 6 }]}>
-                  Current weather · {firstDest.name}
-                </Text>
-                {firstWeather?.current ? (
-                  <View style={styles.rowBetween}>
-                    <View style={styles.rowCenter}>
-                      <Ionicons
-                        name={mapWeatherIcon(firstWeather.current.icon)}
-                        size={26}
-                        color={colors.primary}
-                      />
-                      <Text style={[typography.sectionHeader, { color: colors.text, marginLeft: 8 }]}>
-                        {formatTemp(firstWeather.current.temp, settings.weatherUnits)}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[typography.body, { color: colors.textMuted, textTransform: 'capitalize' }]}
-                    >
-                      {firstWeather.current.description || firstWeather.current.condition}
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={[typography.caption, { color: colors.textMuted }]}>
-                    {firstWeather?.error || 'Loading weather...'}
-                  </Text>
-                )}
-              </Card>
-            ) : null}
-
-            <Card style={{ marginBottom: spacing.md }}>
-              <View style={styles.rowBetween}>
-                <Text style={[typography.sectionHeader, { color: colors.text }]}>Packing</Text>
-                <Text style={[typography.bodyBold, { color: colors.primary }]}>
-                  {summary.checkedItems}/{summary.totalItems} packed
-                </Text>
-              </View>
-              <ProgressBar progress={summary.packProgress} color={colors.primary} style={{ marginTop: spacing.sm }} />
-            </Card>
-
             <Card style={{ marginBottom: spacing.md }}>
               <View style={styles.rowBetween}>
                 <Text style={[typography.sectionHeader, { color: colors.text }]}>Budget</Text>
-                <Text style={[typography.bodyBold, { color: colors.text }]}>
+                <Text style={[typography.bodyBold, { color: summary.budget !== null ? budgetColor : colors.text }]}>
                   {summary.budget !== null
                     ? `${formatCurrency(summary.totalSpent)} (${summary.budgetPct}%)`
                     : `${formatCurrency(summary.totalSpent)} spent`}
@@ -182,13 +149,7 @@ export function TripDetailScreen({ navigation, route }) {
                 <>
                   <ProgressBar
                     progress={summary.budgetPct / 100}
-                    color={
-                      summary.budgetPct >= 100
-                        ? colors.danger
-                        : summary.budgetPct >= 80
-                        ? colors.warning
-                        : colors.success
-                    }
+                    color={budgetColor}
                     style={{ marginTop: spacing.sm }}
                   />
                   <Text
@@ -204,6 +165,20 @@ export function TripDetailScreen({ navigation, route }) {
                   </Text>
                 </>
               ) : null}
+            </Card>
+
+            <Card style={{ marginBottom: spacing.md }}>
+              <View style={styles.rowBetween}>
+                <Text style={[typography.sectionHeader, { color: colors.text }]}>Packing</Text>
+                <Text style={[typography.bodyBold, { color: colors.primary }]}>
+                  {summary.checkedItems}/{summary.totalItems} packed
+                </Text>
+              </View>
+              <ProgressBar
+                progress={summary.packProgress}
+                color={colors.primary}
+                style={{ marginTop: spacing.sm }}
+              />
             </Card>
 
             <Card style={{ marginBottom: spacing.lg }}>
@@ -229,12 +204,10 @@ export function TripDetailScreen({ navigation, route }) {
           </ScrollView>
         ) : null}
 
-        {activeSection === 'Packing' ? <PackingListScreen tripId={trip.id} /> : null}
+        {activeSection === 'Destinations' ? <DestinationsScreen tripId={trip.id} /> : null}
         {activeSection === 'Weather' ? <WeatherScreen tripId={trip.id} /> : null}
+        {activeSection === 'Packing' ? <PackingListScreen tripId={trip.id} /> : null}
         {activeSection === 'Budget' ? <BudgetScreen tripId={trip.id} /> : null}
-        {activeSection === 'Destinations' ? (
-          <DestinationsScreen tripId={trip.id} navigation={navigation} />
-        ) : null}
       </View>
     </Screen>
   );
@@ -253,9 +226,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  rowCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
 });

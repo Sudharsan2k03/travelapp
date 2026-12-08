@@ -196,7 +196,7 @@ export function HomeScreen({ navigation }) {
           icon="airplane-outline"
           title="No trips yet"
           subtitle="Search a destination to plan your next trip, packing list, and budget."
-          actionLabel="+ New Trip"
+          actionLabel="Add a trip"
           onAction={openNewTripSearch}
         />
       ) : (
@@ -243,7 +243,7 @@ export function HomeScreen({ navigation }) {
       >
         <CitySearchBox
           onSelectCity={(city) => setSelectedCity(city)}
-          placeholder="Search city (e.g. Goa, IN)"
+          placeholder="Search any city (e.g. Ooty, IN)"
         />
         {selectedCity ? (
           <Card alt style={{ marginBottom: spacing.md }}>
@@ -317,6 +317,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 18,
     paddingVertical: 14,
+    minHeight: 48,
     elevation: 4,
   },
 });
